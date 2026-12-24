@@ -475,13 +475,13 @@
     }
   </style>
 </head>
-<body data-frontend-url="{{ frontend_url or 'http://localhost:3000' }}">
+<body data-frontend-url="{{ frontend_url or '' }}">
   {% set ok_msg = msg or success %}
   {% set err_msg = err or error %}
 
   <header class="topbar">
     <div class="topbar-left">
-      <a href="{{ frontend_url or 'http://localhost:3000' }}/" data-frontend-path="/" class="brand">CircleFeed</a>
+      <a href="/dashboard" class="brand">CircleFeed</a>
       <div class="user-chip">
         {% if user.avatar_url %}
           <img id="topbarAvatarImg" src="{{ user.avatar_url }}" alt="{{ user.username }}" class="avatar" />
@@ -494,10 +494,10 @@
     </div>
 
     <div class="topbar-actions">
-      <a href="{{ frontend_url or 'http://localhost:3000' }}/" data-frontend-path="/" class="pill-btn pill-btn-primary">
+      <a href="/dashboard" class="pill-btn pill-btn-primary">
         Social Feed
       </a>
-      <a href="{{ frontend_url or 'http://localhost:3000' }}/settings" data-frontend-path="/settings" class="pill-btn">
+      <a href="/dashboard?section=settings" data-frontend-path="/settings" class="pill-btn">
         ⚙️ Settings
       </a>
       <button type="button" id="themeToggleBtn" onclick="toggleTheme()" class="pill-btn" aria-label="Toggle color theme">
@@ -536,10 +536,10 @@
               </div>
             </div>
             <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-              <a href="{{ frontend_url or 'http://localhost:3000' }}/settings" data-frontend-path="/settings" class="pill-btn">
+              <a href="/dashboard?section=settings" data-frontend-path="/settings" class="pill-btn">
                 ⚙️ Settings
               </a>
-              <a href="{{ frontend_url or 'http://localhost:3000' }}/" data-frontend-path="/" class="pill-btn">
+              <a href="/dashboard" class="pill-btn">
                 ← Back to Feed
               </a>
             </div>
@@ -731,9 +731,10 @@
   </script>
 
   <script>
-    const FRONTEND_BASE_URL =
+    const FRONTEND_BASE_URL = (
       (document.body && document.body.getAttribute("data-frontend-url")) ||
-      "http://localhost:3000";
+      ""
+    ).replace(/\/+$/, "");
     const OFFLINE_CACHE_PREFIX = "circlefeed_web_cache:v1:";
     const FETCH_TIMEOUT_MS = 4500;
 
@@ -940,16 +941,20 @@
       const btn = document.getElementById("themeToggleBtn");
       const current = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
       const currentLang = getCurrentLang();
+      const sameOrigin =
+        !FRONTEND_BASE_URL ||
+        FRONTEND_BASE_URL === window.location.origin;
 
       if (btn) {
         btn.textContent = current === "dark" ? "☀️ Light" : "🌙 Dark";
       }
 
       document.querySelectorAll("a[data-frontend-path]").forEach((a) => {
-        const path = a.getAttribute("data-frontend-path") || "/";
+        const path = a.getAttribute("data-frontend-path") || "/dashboard";
+        const base = sameOrigin ? "" : FRONTEND_BASE_URL;
         a.setAttribute(
           "href",
-          `${FRONTEND_BASE_URL}${path}?theme=${encodeURIComponent(current)}&lang=${encodeURIComponent(currentLang)}`
+          `${base}${path}?theme=${encodeURIComponent(current)}&lang=${encodeURIComponent(currentLang)}`
         );
       });
     }

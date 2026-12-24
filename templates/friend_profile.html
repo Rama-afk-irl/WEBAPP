@@ -275,7 +275,7 @@
       </div>
 
       <div class="header-actions">
-        <a href="{{ frontend_url or 'http://localhost:3000' }}/" data-feed-link class="btn btn-outline">Social Feed</a>
+        <a href="/dashboard" data-feed-link class="btn btn-outline">Social Feed</a>
         <a href="/dashboard" data-dash-link class="btn">&larr; Dashboard</a>
       </div>
     </div>
@@ -510,9 +510,13 @@
     window.addEventListener("online", applyFriendOfflineState);
 
     function syncThemeLinks(current) {
-      const feedBase = "{{ frontend_url or 'http://localhost:3000' }}";
+      const feedBase = ("{{ frontend_url or '' }}").replace(/\/+$/, "");
+      const sameOrigin = !feedBase || feedBase === window.location.origin;
       document.querySelectorAll("a[data-feed-link]").forEach((a) => {
-        a.setAttribute("href", `${feedBase}/?theme=${current}`);
+        a.setAttribute(
+          "href",
+          sameOrigin ? `/dashboard?theme=${current}` : `${feedBase}/?theme=${current}`
+        );
       });
       document.querySelectorAll("a[data-dash-link]").forEach((a) => {
         a.setAttribute("href", `/dashboard?theme=${current}`);

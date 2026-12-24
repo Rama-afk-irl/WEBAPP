@@ -28,6 +28,7 @@ from storage_service import upload_avatar_to_supabase
 from upload_routes import upload_router
 from activity_routes import build_activity_router
 from translate_routes import build_translate_router
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 APP_SECRET_KEY = os.getenv("APP_SECRET_KEY", "dev-secret-key-change-in-production")
 SESSION_SECRET = os.getenv("SESSION_SECRET_KEY", APP_SECRET_KEY)
@@ -315,6 +316,12 @@ def service_worker():
             "Cache-Control": "no-cache",
         },
     )
+@app.get("/settings", response_class=HTMLResponse)
+def settings_page(request: Request):
+    current_user = get_current_user(request)
+    if not current_user:
+        return RedirectResponse(url="/", status_code=302)
+    return RedirectResponse(url="/dashboard?section=settings", status_code=302)
 
 
 app.add_middleware(

@@ -25,7 +25,7 @@ USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,30}$")
 
 
 def _get_frontend_url() -> str:
-    return os.getenv("FRONTEND_URL", "http://localhost:3000").rstrip("/")
+    return os.getenv("FRONTEND_URL", "").strip().rstrip("/")
 
 
 def _get_mobile_redirect_default() -> str:
@@ -71,8 +71,9 @@ def _client_key(request: Request, prefix: str) -> str:
     return f"{prefix}:{host}"
 
 
-def _is_https_frontend() -> bool:
-    return _get_frontend_url().lower().startswith("https://")
+def _is_https_request(request: Request) -> bool:
+    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "").lower()
+    return proto == "https" or _get_frontend_url().lower().startswith("https://")
 
 
 def _normalize_theme(value: str | None) -> str | None:
@@ -101,17 +102,20 @@ def _apply_no_store(response):
 def _build_frontend_redirect(request: Request, form_theme: str | None = None) -> RedirectResponse:
     chosen_theme = _resolve_redirect_theme(request, form_theme)
     frontend_url = _get_frontend_url()
-    response = RedirectResponse(
-        url=f"{frontend_url}/?theme={chosen_theme}",
-        status_code=303,
-    )
+    request_origin = f"{request.url.scheme}://{request.url.netloc}".rstrip("/")
+    if not frontend_url or frontend_url == request_origin:
+        target_url = f"/dashboard?theme={chosen_theme}"
+    else:
+        target_url = f"{frontend_url}/?theme={chosen_theme}"
+
+    response = RedirectResponse(url=target_url, status_code=303)
     response.set_cookie(
         "theme",
         chosen_theme,
         path="/",
         max_age=31536000,
         samesite="lax",
-        secure=_is_https_frontend(),
+        secure=_is_https_request(request),
     )
     return _apply_no_store(response)
 
@@ -538,7 +542,7 @@ def build_auth_router(
             path="/",
             max_age=31536000,
             samesite="lax",
-            secure=_is_https_frontend(),
+            secure=_is_https_request(request),
         )
         return _apply_no_store(response)
 

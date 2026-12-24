@@ -198,7 +198,7 @@ def build_social_router(
                     "msg": msg,
                     "err": err,
                     "frontend_url": os.getenv(
-                        "FRONTEND_URL", "http://localhost:3000"
+                        "FRONTEND_URL", ""
                     ).rstrip("/"),
                 },
             )
@@ -554,7 +554,7 @@ def build_social_router(
                     "relation": relation,
                     "pending_request_id": pending_request_id,
                     "frontend_url": os.getenv(
-                        "FRONTEND_URL", "http://localhost:3000"
+                        "FRONTEND_URL", ""
                     ).rstrip("/"),
                 },
             )
