@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign in</title>
+  <script>
+    (function () {
+      let saved = null;
+      try {
+        saved = localStorage.getItem("theme");
+      } catch (_) {}
+      const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      const initialTheme = saved === "light" || saved === "dark" ? saved : (prefersDark ? "dark" : "light");
+      document.documentElement.setAttribute("data-theme", initialTheme);
+    })();
+  </script>
+  <style>
+    :root {
+      --bg: #f5f7fb;
+      --surface: #ffffff;
+      --surface-subtle: #f9fafb;
+      --tab-bg: #f6f8fa;
+      --text: #111827;
+      --label: #374151;
+      --muted: #6b7280;
+      --border: #d1d5db;
+      --tab-border: #d0d7de;
+      --shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+      --err-bg: #fef2f2;
+      --err-text: #b91c1c;
+      --err-border: #fecaca;
+    }
+
+    [data-theme="dark"] {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-subtle: #0f172a;
+      --tab-bg: #0f172a;
+      --text: #f1f5f9;
+      --label: #cbd5e1;
+      --muted: #94a3b8;
+      --border: #334155;
+      --tab-border: #334155;
+      --shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+      --err-bg: #450a0a;
+      --err-text: #fecaca;
+      --err-border: #991b1b;
+    }
+
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      margin: 0;
+      padding: 16px;
+      box-sizing: border-box;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+    .card {
+      background: var(--surface);
+      padding: 28px;
+      border-radius: 12px;
+      box-shadow: var(--shadow);
+      width: 100%;
+      max-width: 380px;
+    }
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .card-header h2 {
+      margin: 0;
+      font-size: 20px;
+    }
+    .tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 18px;
+    }
+    .tab-btn {
+      flex: 1;
+      padding: 10px;
+      border: 1px solid var(--tab-border);
+      background: var(--tab-bg);
+      color: var(--text);
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .tab-btn.active {
+      background: #111827;
+      color: #fff;
+      border-color: #111827;
+    }
+    [data-theme="dark"] .tab-btn.active {
+      background: #334155;
+      color: #f8fafc;
+      border-color: #475569;
+    }
+    label {
+      display: block;
+      font-size: 14px;
+      margin-bottom: 6px;
+      color: var(--label);
+    }
+    input[type="text"],
+    input[type="password"] {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-bottom: 14px;
+      box-sizing: border-box;
+      background: var(--surface-subtle);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 14px;
+    }
+    .submit-btn {
+      width: 100%;
+      padding: 11px;
+      border: none;
+      border-radius: 8px;
+      background: #2563eb;
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    .divider {
+      text-align: center;
+      color: var(--muted);
+      font-size: 13px;
+      margin: 16px 0;
+    }
+    .oauth-btn {
+      display: block;
+      text-align: center;
+      padding: 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      text-decoration: none;
+      color: var(--text);
+      background: var(--surface-subtle);
+      font-weight: 600;
+      margin-bottom: 12px;
+      font-size: 14px;
+    }
+    .error {
+      background: var(--err-bg);
+      color: var(--err-text);
+      border: 1px solid var(--err-border);
+      padding: 10px 12px;
+      border-radius: 8px;
+      margin-bottom: 14px;
+      font-size: 14px;
+    }
+    .hidden {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    {% if user %}
+      <div class="card-header">
+        <h2>Signed in as {{ user }}</h2>
+      </div>
+      <form method="post" action="/logout">
+        <input type="hidden" name="theme" class="theme-field" value="light" />
+        <button type="submit" class="submit-btn">Log out</button>
+      </form>
+    {% else %}
+      <div class="card-header">
+        <h2>Sign in to your account</h2>
+      </div>
+
+      {% if error %}
+        <div class="error">{{ error }}</div>
+      {% endif %}
+
+      <div class="tabs">
+        <button type="button" id="tab-login" class="tab-btn active" onclick="showTab('login')">Login</button>
+        <button type="button" id="tab-register" class="tab-btn" onclick="showTab('register')">Register</button>
+      </div>
+
+      <form id="form-login" method="post" action="/login/local">
+        <input type="hidden" name="theme" class="theme-field" value="light" />
+        <label for="login-username">Username</label>
+        <input id="login-username" name="username" type="text" required />
+
+        <label for="login-password">Password</label>
+        <input id="login-password" name="password" type="password" required />
+
+        <button type="submit" class="submit-btn">Sign In</button>
+      </form>
+
+      <form id="form-register" class="hidden" method="post" action="/register/local">
+        <input type="hidden" name="theme" class="theme-field" value="light" />
+        <label for="reg-username">Username</label>
+        <input id="reg-username" name="username" type="text" required />
+
+        <label for="reg-password">Password (min 6 chars)</label>
+        <input id="reg-password" name="password" type="password" minlength="6" required />
+
+        <button type="submit" class="submit-btn">Create Account</button>
+      </form>
+
+      {% if google_enabled %}
+        <div class="divider">or continue with</div>
+        <a id="googleOauthBtn" class="oauth-btn" href="/auth/google">Continue with Google</a>
+      {% endif %}
+    {% endif %}
+  </div>
+
+  <script>
+    function getCurrentTheme() {
+      return document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+    }
+
+    function persistThemeEverywhere(theme) {
+      try {
+        localStorage.setItem("theme", theme);
+      } catch (_) {}
+      document.cookie = "theme=" + theme + "; path=/; max-age=31536000; SameSite=Lax";
+      document.querySelectorAll("input.theme-field").forEach((input) => {
+        input.value = theme;
+      });
+      const googleLink = document.getElementById("googleOauthBtn");
+      if (googleLink) {
+        googleLink.setAttribute("href", "/auth/google?theme=" + theme);
+      }
+    }
+
+    persistThemeEverywhere(getCurrentTheme());
+
+    function showTab(mode) {
+      const isLogin = mode === "login";
+      document.getElementById("form-login").classList.toggle("hidden", !isLogin);
+      document.getElementById("form-register").classList.toggle("hidden", isLogin);
+      document.getElementById("tab-login").classList.toggle("active", isLogin);
+      document.getElementById("tab-register").classList.toggle("active", !isLogin);
+    }
+  </script>
+</body>
+</html>

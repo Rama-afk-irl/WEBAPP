@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ friend.full_name or friend.username }} — Profile</title>
+  <script>
+    (function () {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const urlTheme = params.get("theme");
+        if (urlTheme === "light" || urlTheme === "dark") {
+          localStorage.setItem("theme", urlTheme);
+          params.delete("theme");
+          const qs = params.toString();
+          const cleanUrl = window.location.pathname + (qs ? `?${qs}` : "") + window.location.hash;
+          window.history.replaceState({}, "", cleanUrl);
+        }
+      } catch (_) {}
+
+      let saved = null;
+      try {
+        saved = localStorage.getItem("theme");
+      } catch (_) {}
+      const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      const initialTheme = saved === "light" || saved === "dark" ? saved : (prefersDark ? "dark" : "light");
+      document.documentElement.setAttribute("data-theme", initialTheme);
+    })();
+  </script>
+  <style>
+    :root {
+      --bg: #f3f5f9;
+      --surface: #ffffff;
+      --surface-subtle: #f9fafb;
+      --text: #111827;
+      --muted: #6b7280;
+      --border: #d1d5db;
+      --header-border: #e5e7eb;
+      --field-border: #f1f5f9;
+      --accent: #1877f2;
+      --accent-hover: #166fe5;
+      --accent-soft: rgba(24, 119, 242, 0.12);
+      --link: #2563eb;
+      --warn-bg: rgba(245, 158, 11, 0.14);
+      --warn-text: #b45309;
+      --warn-border: rgba(245, 158, 11, 0.35);
+      --shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
+    }
+
+    [data-theme="dark"] {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-subtle: #0f172a;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --border: #334155;
+      --header-border: #334155;
+      --field-border: #293548;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --accent-soft: rgba(59, 130, 246, 0.16);
+      --link: #60a5fa;
+      --warn-bg: rgba(245, 158, 11, 0.16);
+      --warn-text: #fbbf24;
+      --warn-border: rgba(245, 158, 11, 0.35);
+      --shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+    }
+
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 28px 16px;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+    .card {
+      max-width: 640px;
+      margin: 0 auto;
+      background: var(--surface);
+      padding: 28px;
+      border-radius: 12px;
+      box-shadow: var(--shadow);
+    }
+    .offline-banner {
+      padding: 11px 14px;
+      border-radius: 8px;
+      margin-bottom: 16px;
+      font-size: 13.5px;
+      font-weight: 600;
+      background: var(--warn-bg);
+      color: var(--warn-text);
+      border: 1px solid var(--warn-border);
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--header-border);
+      padding-bottom: 16px;
+      margin-bottom: 20px;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .profile-identity {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .avatar-lg {
+      width: 56px;
+      height: 56px;
+      border-radius: 999px;
+      object-fit: cover;
+      flex-shrink: 0;
+    }
+    .avatar-fallback-lg {
+      width: 56px;
+      height: 56px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 700;
+      font-size: 18px;
+      flex-shrink: 0;
+    }
+    .header h1 {
+      margin: 0;
+      font-size: 22px;
+    }
+    .sub {
+      color: var(--muted);
+      font-size: 14px;
+      margin-top: 4px;
+    }
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+      flex-wrap: wrap;
+    }
+    .btn {
+      padding: 9px 14px;
+      background: #111827;
+      color: #fff;
+      text-decoration: none;
+      border: none;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    [data-theme="dark"] .btn {
+      background: #334155;
+      color: #f8fafc;
+    }
+    .btn-primary {
+      background: var(--accent) !important;
+      color: #fff !important;
+    }
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover) !important;
+    }
+    .btn-outline {
+      background: var(--surface-subtle);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    [data-theme="dark"] .btn-outline {
+      background: var(--surface-subtle);
+      color: var(--text);
+    }
+    .public-notice {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      background: var(--surface-subtle);
+      border: 1px solid var(--header-border);
+      padding: 14px 16px;
+      border-radius: 10px;
+      margin-bottom: 18px;
+    }
+    .detail-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    @media (max-width: 540px) {
+      .detail-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+    .field {
+      background: var(--surface-subtle);
+      padding: 12px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--field-border);
+    }
+    .field-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+    .field-value {
+      font-size: 15px;
+      color: var(--text);
+    }
+    .muted-value {
+      color: var(--muted);
+      font-size: 14px;
+    }
+    .bio-box {
+      margin-top: 16px;
+      background: var(--surface-subtle);
+      padding: 14px;
+      border-radius: 8px;
+      border: 1px solid var(--field-border);
+    }
+    .mutual-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--header-border);
+      gap: 10px;
+    }
+    .mutual-row:last-child {
+      border-bottom: none;
+    }
+    .mutual-meta {
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .mutual-link {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--link);
+      text-decoration: none;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div id="friendOfflineBanner" class="offline-banner" style="display: none;">
+      Offline mode: viewing cached friend profile details.
+    </div>
+
+    <div class="header">
+      <div class="profile-identity">
+        {% if friend.avatar_url %}
+          <img src="{{ friend.avatar_url }}" alt="{{ friend.username }}" class="avatar-lg" />
+        {% else %}
+          <div id="friendAvatarFallback" class="avatar-fallback-lg">{{ (friend.full_name or friend.username)[:2]|upper }}</div>
+        {% endif %}
+        <div>
+          <h1 id="friendTitleName">{{ friend.full_name or friend.username }}</h1>
+          <div id="friendSubtitle" class="sub">
+            @{{ friend.username }}{% if friend.city %} &bull; {{ friend.city }}{% endif %}
+          </div>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <a href="{{ frontend_url or 'http://localhost:3000' }}/" data-feed-link class="btn btn-outline">Social Feed</a>
+        <a href="/dashboard" data-dash-link class="btn">&larr; Dashboard</a>
+      </div>
+    </div>
+
+    {% if not is_friend %}
+      <div class="public-notice">
+        <div>
+          <div style="font-weight: 600; font-size: 14.5px;">Public Profile</div>
+          <div class="muted-value" style="margin-top: 2px;">
+            Add {{ friend.full_name or friend.username }} as a friend to view their full personal details.
+          </div>
+        </div>
+
+        {% if relation == 'outgoing' %}
+          <span class="btn btn-outline" style="cursor: default;">Request Sent</span>
+        {% elif relation == 'incoming' and pending_request_id %}
+          <form method="post" action="/friends/accept/{{ pending_request_id }}" style="margin: 0;">
+            <button type="submit" class="btn btn-primary" data-online-action>Accept Friend Request</button>
+          </form>
+        {% else %}
+          <form method="post" action="/friends/request/{{ friend.id }}" style="margin: 0;">
+            <button type="submit" class="btn btn-primary" data-online-action>+ Add Friend</button>
+          </form>
+        {% endif %}
+      </div>
+
+      <div class="detail-grid">
+        <div class="field">
+          <div class="field-label">Name</div>
+          <div class="field-value" id="valPublicName">{{ friend.full_name or friend.username }}</div>
+        </div>
+        <div class="field">
+          <div class="field-label">City / Hometown</div>
+          <div class="field-value" id="valPublicCity">{{ friend.city or 'Not provided' }}</div>
+        </div>
+      </div>
+    {% else %}
+      <div class="detail-grid">
+        <div class="field">
+          <div class="field-label">Email</div>
+          <div class="field-value" id="valEmail">{{ friend.email or 'Not provided' }}</div>
+        </div>
+        <div class="field">
+          <div class="field-label">Phone</div>
+          <div class="field-value" id="valPhone">{{ friend.phone or 'Not provided' }}</div>
+        </div>
+        <div class="field">
+          <div class="field-label">Date of Birth</div>
+          <div class="field-value" id="valDob">{{ friend.date_of_birth or 'Not provided' }}</div>
+        </div>
+        <div class="field">
+          <div class="field-label">Anniversary Date</div>
+          <div class="field-value" id="valAnniv">{{ friend.anniversary_date or 'Not provided' }}</div>
+        </div>
+        <div class="field">
+          <div class="field-label">City / Hometown</div>
+          <div class="field-value" id="valCity">{{ friend.city or 'Not provided' }}</div>
+        </div>
+        <div class="field">
+          <div class="field-label">Favorite Food</div>
+          <div class="field-value" id="valFood">{{ friend.favorite_food or 'Not provided' }}</div>
+        </div>
+      </div>
+
+      <div class="bio-box">
+        <div class="field-label">Hobbies &amp; Interests</div>
+        <div class="field-value" id="valHobbies">{{ friend.hobbies or 'Not provided' }}</div>
+      </div>
+
+      <div class="bio-box">
+        <div class="field-label">About <span id="valAboutName">{{ friend.full_name or friend.username }}</span></div>
+        <div class="field-value" id="valBio">{{ friend.bio or 'No bio written yet.' }}</div>
+      </div>
+    {% endif %}
+
+    <div class="bio-box">
+      <div class="field-label">Mutual Friends (<span id="mutualCountSpan">{{ mutual_friends|length }}</span>)</div>
+      <div id="mutualFriendsContainer">
+        {% if mutual_friends %}
+          {% for mf in mutual_friends %}
+            <div class="mutual-row">
+              <div>
+                <strong>{{ mf.full_name or mf.username }}</strong>
+                <span class="mutual-meta">@{{ mf.username }}{% if mf.city %} &bull; {{ mf.city }}{% endif %}</span>
+              </div>
+              <a href="/friend/{{ mf.username }}" data-friend-link class="mutual-link">View Profile</a>
+            </div>
+          {% endfor %}
+        {% else %}
+          <div class="field-value muted-value">No mutual friends yet.</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <script id="friendSnapshotJson" type="application/json">
+    {
+      "username": {{ (friend.username or '')|tojson }},
+      "full_name": {{ (friend.full_name or '')|tojson }},
+      "email": {{ (friend.email or '')|tojson }},
+      "phone": {{ (friend.phone or '')|tojson }},
+      "date_of_birth": {{ (friend.date_of_birth or '')|tojson }},
+      "anniversary_date": {{ (friend.anniversary_date or '')|tojson }},
+      "city": {{ (friend.city or '')|tojson }},
+      "favorite_food": {{ (friend.favorite_food or '')|tojson }},
+      "hobbies": {{ (friend.hobbies or '')|tojson }},
+      "bio": {{ (friend.bio or '')|tojson }},
+      "mutual_friends": {{ (mutual_friends or [])|tojson }},
+      "is_friend": {{ 'true' if is_friend else 'false' }}
+    }
+  </script>
+
+  <script>
+    const OFFLINE_CACHE_PREFIX = "circlefeed_web_cache:v1:";
+
+    function writeFriendCache(username, payload) {
+      if (!username) return;
+      try {
+        localStorage.setItem(`${OFFLINE_CACHE_PREFIX}friend:${String(username).toLowerCase()}`, JSON.stringify(payload));
+      } catch (_) {}
+    }
+
+    function readFriendCache(username) {
+      if (!username) return null;
+      try {
+        const raw = localStorage.getItem(`${OFFLINE_CACHE_PREFIX}friend:${String(username).toLowerCase()}`);
+        return raw ? JSON.parse(raw) : null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function readFriendSnapshot() {
+      try {
+        const el = document.getElementById("friendSnapshotJson");
+        const txt = el ? (el.textContent || "").trim() : "";
+        return txt ? JSON.parse(txt) : {};
+      } catch (_) {
+        return {};
+      }
+    }
+
+    function isBrowserOffline() {
+      return typeof navigator !== "undefined" && navigator.onLine === false;
+    }
+
+    const FRIEND_SNAPSHOT = readFriendSnapshot();
+
+    function applyFriendOfflineState() {
+      const offline = isBrowserOffline();
+      const banner = document.getElementById("friendOfflineBanner");
+      if (banner) {
+        banner.style.display = offline ? "block" : "none";
+      }
+
+      document.querySelectorAll("[data-online-action]").forEach((btn) => {
+        btn.disabled = offline;
+      });
+
+      if (offline) {
+        const cached = readFriendCache(FRIEND_SNAPSHOT.username) || FRIEND_SNAPSHOT;
+        if (cached && (cached.full_name || cached.username)) {
+          const titleEl = document.getElementById("friendTitleName");
+          const subEl = document.getElementById("friendSubtitle");
+          const fallbackEl = document.getElementById("friendAvatarFallback");
+          const label = cached.full_name || cached.username;
+          if (titleEl && label) titleEl.textContent = label;
+          if (subEl && cached.username) {
+            subEl.textContent = `@${cached.username}${cached.city ? ` • ${cached.city}` : ""}`;
+          }
+          if (fallbackEl && label) {
+            fallbackEl.textContent = label.slice(0, 2).toUpperCase();
+          }
+        }
+
+        if (cached && cached.is_friend) {
+          const setText = (id, val) => {
+            const el = document.getElementById(id);
+            if (el && val) el.textContent = val;
+          };
+          setText("valEmail", cached.email || "Not provided");
+          setText("valPhone", cached.phone || "Not provided");
+          setText("valDob", cached.date_of_birth || "Not provided");
+          setText("valAnniv", cached.anniversary_date || "Not provided");
+          setText("valCity", cached.city || "Not provided");
+          setText("valFood", cached.favorite_food || "Not provided");
+          setText("valHobbies", cached.hobbies || "Not provided");
+          setText("valAboutName", cached.full_name || cached.username || "");
+          setText("valBio", cached.bio || "No bio written yet.");
+        } else if (cached) {
+          const pubName = document.getElementById("valPublicName");
+          const pubCity = document.getElementById("valPublicCity");
+          if (pubName && (cached.full_name || cached.username)) {
+            pubName.textContent = cached.full_name || cached.username;
+          }
+          if (pubCity && cached.city) {
+            pubCity.textContent = cached.city;
+          }
+        }
+
+        const mutualContainer = document.getElementById("mutualFriendsContainer");
+        const mutualCountSpan = document.getElementById("mutualCountSpan");
+        if (
+          mutualContainer &&
+          Array.isArray(cached?.mutual_friends) &&
+          cached.mutual_friends.length > 0 &&
+          !mutualContainer.querySelector(".mutual-row")
+        ) {
+          if (mutualCountSpan) mutualCountSpan.textContent = String(cached.mutual_friends.length);
+          mutualContainer.innerHTML = cached.mutual_friends.map((mf) => {
+            const mfName = mf.full_name || mf.username || "Friend";
+            const mfUser = mf.username || "";
+            return `
+              <div class="mutual-row">
+                <div>
+                  <strong>${mfName}</strong>
+                  <span class="mutual-meta">@${mfUser}${mf.city ? ` &bull; ${mf.city}` : ""}</span>
+                </div>
+                <a href="/friend/${encodeURIComponent(mfUser)}" data-friend-link class="mutual-link">View Profile</a>
+              </div>
+            `;
+          }).join("");
+        }
+      }
+    }
+
+    if (!isBrowserOffline() && FRIEND_SNAPSHOT.username) {
+      writeFriendCache(FRIEND_SNAPSHOT.username, FRIEND_SNAPSHOT);
+    }
+
+    window.addEventListener("offline", applyFriendOfflineState);
+    window.addEventListener("online", applyFriendOfflineState);
+
+    function syncThemeLinks(current) {
+      const feedBase = "{{ frontend_url or 'http://localhost:3000' }}";
+      document.querySelectorAll("a[data-feed-link]").forEach((a) => {
+        a.setAttribute("href", `${feedBase}/?theme=${current}`);
+      });
+      document.querySelectorAll("a[data-dash-link]").forEach((a) => {
+        a.setAttribute("href", `/dashboard?theme=${current}`);
+      });
+      document.querySelectorAll("a[data-friend-link]").forEach((a) => {
+        const baseHref = a.getAttribute("href").split("?")[0];
+        a.setAttribute("href", `${baseHref}?theme=${current}`);
+      });
+    }
+
+    function syncThemeFromStorage() {
+      let saved = null;
+      try {
+        saved = localStorage.getItem("theme");
+      } catch (_) {}
+      const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      const next = saved === "light" || saved === "dark" ? saved : (prefersDark ? "dark" : "light");
+      document.documentElement.setAttribute("data-theme", next);
+      syncThemeLinks(next);
+    }
+
+    window.addEventListener("storage", (e) => {
+      if (!e.key || e.key === "theme") syncThemeFromStorage();
+    });
+    window.addEventListener("focus", syncThemeFromStorage);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") syncThemeFromStorage();
+    });
+
+    syncThemeFromStorage();
+    applyFriendOfflineState();
+  </script>
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("/service-worker.js").catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,1084 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Friends &amp; Profile — CircleFeed</title>
+  <script>
+    (function () {
+      const params = new URLSearchParams(window.location.search);
+      const urlTheme = params.get("theme");
+      const urlLang = params.get("lang");
+      let changedQuery = false;
+
+      if (urlTheme === "light" || urlTheme === "dark") {
+        try { localStorage.setItem("theme", urlTheme); } catch (_) {}
+        params.delete("theme");
+        changedQuery = true;
+      }
+      if (urlLang && urlLang.trim()) {
+        const cleanLang = urlLang.trim().toLowerCase();
+        try {
+          localStorage.setItem("circlefeed_language", cleanLang);
+          document.cookie = `circlefeed_lang=${encodeURIComponent(cleanLang)}; path=/; max-age=31536000; SameSite=Lax`;
+        } catch (_) {}
+        params.delete("lang");
+        changedQuery = true;
+      }
+
+      if (changedQuery) {
+        const clean = window.location.pathname + (params.toString() ? `?${params.toString()}` : "");
+        window.history.replaceState({}, "", clean);
+      }
+
+      let saved = null;
+      try {
+        saved = localStorage.getItem("theme");
+      } catch (_) {}
+      const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      const initialTheme = saved === "light" || saved === "dark" ? saved : (prefersDark ? "dark" : "light");
+      document.documentElement.setAttribute("data-theme", initialTheme);
+
+      let savedLang = "en";
+      try {
+        const cookieMatch = document.cookie.match(/(?:^|; )circlefeed_lang=([^;]*)/);
+        const fromCookie = cookieMatch ? decodeURIComponent(cookieMatch[1]) : "";
+        savedLang = (localStorage.getItem("circlefeed_language") || fromCookie || "en").trim().toLowerCase() || "en";
+      } catch (_) {}
+      document.documentElement.setAttribute("lang", savedLang);
+    })();
+  </script>
+  <style>
+    :root {
+      --bg: #f0f2f5;
+      --surface: #ffffff;
+      --surface-hover: #f2f4f7;
+      --input-bg: #f0f2f5;
+      --text: #050505;
+      --text-secondary: #4b5563;
+      --muted: #65676b;
+      --border: #e4e6eb;
+      --accent: #1877f2;
+      --accent-hover: #166fe5;
+      --accent-soft: rgba(24, 119, 242, 0.12);
+      --danger: #dc2626;
+      --danger-soft: rgba(220, 38, 38, 0.1);
+      --ok-bg: #ecfdf5;
+      --ok-text: #065f46;
+      --ok-border: #a7f3d0;
+      --err-bg: #fee2e2;
+      --err-text: #991b1b;
+      --err-border: #fca5a5;
+      --warn-bg: rgba(245, 158, 11, 0.14);
+      --warn-text: #b45309;
+      --warn-border: rgba(245, 158, 11, 0.35);
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 4px 12px rgba(0, 0, 0, 0.03);
+    }
+
+    [data-theme="dark"] {
+      --bg: #121316;
+      --surface: #1c1e22;
+      --surface-hover: #26292f;
+      --input-bg: #26292f;
+      --text: #e4e6eb;
+      --text-secondary: #c9cdd4;
+      --muted: #9ca3af;
+      --border: #2e323a;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --accent-soft: rgba(59, 130, 246, 0.16);
+      --danger: #f87171;
+      --danger-soft: rgba(248, 113, 113, 0.14);
+      --ok-bg: #064e3b;
+      --ok-text: #a7f3d0;
+      --ok-border: #047857;
+      --err-bg: #3f1518;
+      --err-text: #fecaca;
+      --err-border: #7f1d1d;
+      --warn-bg: rgba(245, 158, 11, 0.16);
+      --warn-text: #fbbf24;
+      --warn-border: rgba(245, 158, 11, 0.35);
+      --shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+    }
+
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+      transition: background-color 0.18s ease, color 0.18s ease;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      height: 56px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 20px;
+      gap: 12px;
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .brand {
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--accent);
+      text-decoration: none;
+      white-space: nowrap;
+    }
+
+    .user-chip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .avatar {
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      object-fit: cover;
+      flex-shrink: 0;
+    }
+
+    .avatar-lg {
+      width: 56px;
+      height: 56px;
+      border-radius: 999px;
+      object-fit: cover;
+      flex-shrink: 0;
+    }
+
+    .avatar-fallback {
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 700;
+      font-size: 13px;
+      flex-shrink: 0;
+    }
+
+    .avatar-fallback-lg {
+      width: 56px;
+      height: 56px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 700;
+      font-size: 18px;
+      flex-shrink: 0;
+    }
+
+    .provider-pill {
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: capitalize;
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .pill-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 13px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.15s ease;
+    }
+
+    .pill-btn:hover:not(:disabled) {
+      background: var(--surface-hover);
+    }
+
+    .pill-btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .pill-btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+
+    .pill-btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+
+    .pill-btn-danger {
+      color: var(--danger);
+      border-color: transparent;
+      background: var(--danger-soft);
+    }
+
+    .shell {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 22px 16px 48px;
+    }
+
+    .alert {
+      padding: 12px 16px;
+      border-radius: 10px;
+      margin-bottom: 16px;
+      font-size: 14px;
+    }
+
+    .alert-ok {
+      background: var(--ok-bg);
+      color: var(--ok-text);
+      border: 1px solid var(--ok-border);
+    }
+
+    .alert-err {
+      background: var(--err-bg);
+      color: var(--err-text);
+      border: 1px solid var(--err-border);
+    }
+
+    .alert-offline {
+      background: var(--warn-bg);
+      color: var(--warn-text);
+      border: 1px solid var(--warn-border);
+      font-weight: 600;
+    }
+
+    .dash-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+      gap: 20px;
+      align-items: start;
+    }
+
+    @media (max-width: 880px) {
+      .dash-grid {
+        grid-template-columns: 1fr;
+      }
+      .user-chip {
+        display: none;
+      }
+    }
+
+    .surface-card {
+      background: var(--surface);
+      border-radius: 12px;
+      box-shadow: var(--shadow);
+      padding: 20px;
+      margin-bottom: 18px;
+    }
+
+    .card-title {
+      margin: 0 0 14px;
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .profile-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding-bottom: 16px;
+      margin-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+
+    .profile-identity {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    @media (max-width: 560px) {
+      .form-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .form-group.full {
+      grid-column: 1 / -1;
+    }
+
+    label {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+
+    input[type="text"],
+    input[type="email"],
+    input[type="date"],
+    input[type="file"],
+    textarea {
+      width: 100%;
+      border: 1px solid transparent;
+      border-radius: 10px;
+      background: var(--input-bg);
+      color: var(--text);
+      padding: 9px 12px;
+      font-family: inherit;
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.15s ease;
+    }
+
+    input:focus,
+    textarea:focus {
+      border-color: var(--accent);
+    }
+
+    input:disabled,
+    textarea:disabled {
+      opacity: 0.72;
+      cursor: not-allowed;
+    }
+
+    textarea {
+      resize: vertical;
+      min-height: 76px;
+    }
+
+    .btn-save {
+      margin-top: 14px;
+      padding: 10px 18px;
+      border: none;
+      border-radius: 999px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn-save:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+
+    .btn-save:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .person-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .person-row:last-child {
+      border-bottom: none;
+      padding-bottom: 0;
+    }
+
+    .person-info {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .person-name {
+      font-weight: 600;
+      font-size: 14.5px;
+      color: var(--text);
+    }
+
+    .meta {
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    .row-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .search-bar {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .search-bar input {
+      border-radius: 999px;
+      padding: 9px 15px;
+    }
+  </style>
+</head>
+<body data-frontend-url="{{ frontend_url or 'http://localhost:3000' }}">
+  {% set ok_msg = msg or success %}
+  {% set err_msg = err or error %}
+
+  <header class="topbar">
+    <div class="topbar-left">
+      <a href="{{ frontend_url or 'http://localhost:3000' }}/" data-frontend-path="/" class="brand">CircleFeed</a>
+      <div class="user-chip">
+        {% if user.avatar_url %}
+          <img id="topbarAvatarImg" src="{{ user.avatar_url }}" alt="{{ user.username }}" class="avatar" />
+        {% else %}
+          <div id="topbarAvatarFallback" class="avatar-fallback">{{ (user.full_name or user.username)[:2]|upper }}</div>
+        {% endif %}
+        <span id="topbarName" style="font-size: 14px; font-weight: 600;">{{ user.full_name or user.username }}</span>
+        <span class="provider-pill">{{ user.auth_provider }}</span>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <a href="{{ frontend_url or 'http://localhost:3000' }}/" data-frontend-path="/" class="pill-btn pill-btn-primary">
+        Social Feed
+      </a>
+      <a href="{{ frontend_url or 'http://localhost:3000' }}/settings" data-frontend-path="/settings" class="pill-btn">
+        ⚙️ Settings
+      </a>
+      <button type="button" id="themeToggleBtn" onclick="toggleTheme()" class="pill-btn" aria-label="Toggle color theme">
+        🌙 Dark
+      </button>
+      <form method="post" action="/logout" style="margin: 0;">
+        <button type="submit" class="pill-btn pill-btn-danger">Log out</button>
+      </form>
+    </div>
+  </header>
+
+  <div class="shell">
+    <div id="webOfflineBanner" class="alert alert-offline" style="display: none;">
+      Offline mode: viewing cached personal details and friends. Connect to edit your profile.
+    </div>
+    {% if ok_msg %}
+      <div class="alert alert-ok">{{ ok_msg }}</div>
+    {% endif %}
+    {% if err_msg %}
+      <div id="serverErrorBanner" class="alert alert-err">{{ err_msg }}</div>
+    {% endif %}
+
+    <div class="dash-grid">
+      <div>
+        <div class="surface-card">
+          <div class="profile-banner">
+            <div class="profile-identity">
+              {% if user.avatar_url %}
+                <img id="bannerAvatarImg" src="{{ user.avatar_url }}" alt="{{ user.username }}" class="avatar-lg" />
+              {% else %}
+                <div id="bannerAvatarFallback" class="avatar-fallback-lg">{{ (user.full_name or user.username)[:2]|upper }}</div>
+              {% endif %}
+              <div>
+                <div id="bannerDisplayName" style="font-size: 18px; font-weight: 700;">{{ user.full_name or user.username }}</div>
+                <div id="bannerHandle" class="meta">@{{ user.username }}</div>
+              </div>
+            </div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+              <a href="{{ frontend_url or 'http://localhost:3000' }}/settings" data-frontend-path="/settings" class="pill-btn">
+                ⚙️ Settings
+              </a>
+              <a href="{{ frontend_url or 'http://localhost:3000' }}/" data-frontend-path="/" class="pill-btn">
+                ← Back to Feed
+              </a>
+            </div>
+          </div>
+
+          <h2 class="card-title">My Personal Details</h2>
+
+          <form id="personalDetailsForm" method="post" action="/profile/update" enctype="multipart/form-data">
+            <div class="form-grid">
+              <div class="form-group">
+                <label for="full_name">Full Name</label>
+                <input type="text" id="full_name" name="full_name" value="{{ user.full_name or '' }}" />
+              </div>
+              <div class="form-group">
+                <label for="email">Email Address</label>
+                <input type="email" id="email" name="email" value="{{ user.email or '' }}" />
+              </div>
+              <div class="form-group">
+                <label for="date_of_birth">Date of Birth</label>
+                <input type="date" id="date_of_birth" name="date_of_birth" value="{{ user.date_of_birth or '' }}" />
+              </div>
+              <div class="form-group">
+                <label for="anniversary_date">Anniversary Date</label>
+                <input type="date" id="anniversary_date" name="anniversary_date" value="{{ user.anniversary_date or '' }}" />
+              </div>
+              <div class="form-group">
+                <label for="phone">Phone Number</label>
+                <input type="text" id="phone" name="phone" value="{{ user.phone or '' }}" />
+              </div>
+              <div class="form-group">
+                <label for="city">City / Hometown</label>
+                <input type="text" id="city" name="city" value="{{ user.city or '' }}" />
+              </div>
+              <div class="form-group">
+                <label for="favorite_food">Favorite Food</label>
+                <input type="text" id="favorite_food" name="favorite_food" value="{{ user.favorite_food or '' }}" />
+              </div>
+              <div class="form-group">
+                <label for="hobbies">Hobbies &amp; Interests</label>
+                <input type="text" id="hobbies" name="hobbies" value="{{ user.hobbies or '' }}" />
+              </div>
+              <div class="form-group full">
+                <label for="avatar">Profile Picture</label>
+                <input type="file" id="avatar" name="avatar" accept="image/*" />
+              </div>
+              <div class="form-group full">
+                <label for="bio">About Me / Bio</label>
+                <textarea id="bio" name="bio">{{ user.bio or '' }}</textarea>
+              </div>
+            </div>
+            <button type="submit" id="saveProfileBtn" class="btn-save">Save Personal Details</button>
+          </form>
+        </div>
+      </div>
+
+      <div>
+        {% if incoming_requests %}
+          <div class="surface-card" id="incomingRequestsCard">
+            <h2 class="card-title">Incoming Friend Requests ({{ incoming_requests|length }})</h2>
+            {% for req in incoming_requests %}
+              <div class="person-row">
+                <div class="person-info">
+                  {% if req.avatar_url %}
+                    <img src="{{ req.avatar_url }}" alt="{{ req.username }}" class="avatar" />
+                  {% else %}
+                    <div class="avatar-fallback">{{ (req.full_name or req.username)[:2]|upper }}</div>
+                  {% endif %}
+                  <div>
+                    <div class="person-name">{{ req.full_name or req.username }}</div>
+                    <div class="meta">@{{ req.username }}</div>
+                  </div>
+                </div>
+                <div class="row-actions">
+                  <form method="post" action="/friends/accept/{{ req.request_id }}" style="margin: 0;">
+                    <button type="submit" class="pill-btn pill-btn-primary">Accept</button>
+                  </form>
+                  <form method="post" action="/friends/decline/{{ req.request_id }}" style="margin: 0;">
+                    <button type="submit" class="pill-btn">Decline</button>
+                  </form>
+                </div>
+              </div>
+            {% endfor %}
+          </div>
+        {% endif %}
+
+        <div class="surface-card">
+          <h2 class="card-title">My Friends (<span id="friendsCountSpan">{{ friends|length }}</span>)</h2>
+          <div id="friendsListContainer">
+            {% if friends %}
+              {% for friend in friends %}
+                <div class="person-row">
+                  <div class="person-info">
+                    {% if friend.avatar_url %}
+                      <img src="{{ friend.avatar_url }}" alt="{{ friend.username }}" class="avatar" />
+                    {% else %}
+                      <div class="avatar-fallback">{{ (friend.full_name or friend.username)[:2]|upper }}</div>
+                    {% endif %}
+                    <div>
+                      <div class="person-name">{{ friend.full_name or friend.username }}</div>
+                      <div class="meta">
+                        @{{ friend.username }} &bull; {{ friend.mutual_count or 0 }} mutual friends
+                      </div>
+                    </div>
+                  </div>
+                  <div class="row-actions">
+                    <a href="/friend/{{ friend.username }}" class="pill-btn pill-btn-primary">View Details</a>
+                    <form method="post" action="/friends/remove/{{ friend.id }}" style="margin: 0;">
+                      <button type="submit" class="pill-btn">Unfriend</button>
+                    </form>
+                  </div>
+                </div>
+              {% endfor %}
+            {% else %}
+              <div class="meta">No friends connected yet. Search below to add friends.</div>
+            {% endif %}
+          </div>
+        </div>
+
+        <div class="surface-card" id="findFriendsCard">
+          <h2 class="card-title">Find &amp; Add Friends</h2>
+          <form method="get" action="/dashboard" class="search-bar">
+            <input
+              type="text"
+              name="q"
+              value="{{ search_query or '' }}"
+              placeholder="Search by username or name..."
+            />
+            <button type="submit" class="pill-btn pill-btn-primary">Search</button>
+          </form>
+
+          {% if directory %}
+            {% for person in directory %}
+              <div class="person-row">
+                <div class="person-info">
+                  {% if person.avatar_url %}
+                    <img src="{{ person.avatar_url }}" alt="{{ person.username }}" class="avatar" />
+                  {% else %}
+                    <div class="avatar-fallback">{{ (person.full_name or person.username)[:2]|upper }}</div>
+                  {% endif %}
+                  <div>
+                    <div class="person-name">{{ person.full_name or person.username }}</div>
+                    <div class="meta">
+                      @{{ person.username }}{% if person.city %} &bull; {{ person.city }}{% endif %} &bull; {{ person.mutual_count or 0 }} mutual friends
+                    </div>
+                  </div>
+                </div>
+                <div class="row-actions">
+                  {% if person.relation == 'friend' %}
+                    <a href="/friend/{{ person.username }}" class="pill-btn">Friends (View)</a>
+                  {% elif person.relation == 'outgoing' %}
+                    <span class="meta">Request Sent</span>
+                  {% elif person.relation == 'incoming' %}
+                    <a href="/dashboard" class="pill-btn pill-btn-primary">Respond</a>
+                  {% else %}
+                    <form method="post" action="/friends/request/{{ person.id }}" style="margin: 0;">
+                      <button type="submit" class="pill-btn pill-btn-primary">Add Friend</button>
+                    </form>
+                  {% endif %}
+                </div>
+              </div>
+            {% endfor %}
+          {% else %}
+            <div class="meta">No matching people found.</div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script id="serverProfileSnapshotJson" type="application/json">
+    {
+      "user": {
+        "username": {{ (user.username or '')|tojson }},
+        "full_name": {{ (user.full_name or '')|tojson }},
+        "email": {{ (user.email or '')|tojson }},
+        "date_of_birth": {{ (user.date_of_birth or '')|tojson }},
+        "anniversary_date": {{ (user.anniversary_date or '')|tojson }},
+        "phone": {{ (user.phone or '')|tojson }},
+        "city": {{ (user.city or '')|tojson }},
+        "favorite_food": {{ (user.favorite_food or '')|tojson }},
+        "hobbies": {{ (user.hobbies or '')|tojson }},
+        "bio": {{ (user.bio or '')|tojson }},
+        "avatar_url": {{ (user.avatar_url or '')|tojson }}
+      }
+    }
+  </script>
+  <script id="serverFriendsSnapshotJson" type="application/json">
+    {{ (friends or [])|tojson }}
+  </script>
+
+  <script>
+    const FRONTEND_BASE_URL =
+      (document.body && document.body.getAttribute("data-frontend-url")) ||
+      "http://localhost:3000";
+    const OFFLINE_CACHE_PREFIX = "circlefeed_web_cache:v1:";
+    const FETCH_TIMEOUT_MS = 4500;
+
+    async function fetchWithTimeout(url, options = {}, timeoutMs = FETCH_TIMEOUT_MS) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        return await fetch(url, { ...options, signal: controller.signal });
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    function writeWebCache(key, value) {
+      try {
+        localStorage.setItem(`${OFFLINE_CACHE_PREFIX}${key}`, JSON.stringify(value));
+      } catch (_) {}
+    }
+
+    function readWebCache(key) {
+      try {
+        const raw = localStorage.getItem(`${OFFLINE_CACHE_PREFIX}${key}`);
+        return raw ? JSON.parse(raw) : null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function readJsonScript(id, fallback) {
+      try {
+        const el = document.getElementById(id);
+        const txt = el ? (el.textContent || "").trim() : "";
+        return txt ? JSON.parse(txt) : fallback;
+      } catch (_) {
+        return fallback;
+      }
+    }
+
+    function isBrowserOffline() {
+      return typeof navigator !== "undefined" && navigator.onLine === false;
+    }
+
+    const SERVER_PROFILE_SNAPSHOT = readJsonScript("serverProfileSnapshotJson", { user: {} });
+    const SERVER_FRIENDS_SNAPSHOT = readJsonScript("serverFriendsSnapshotJson", []);
+
+    function normalizeFriendsList(raw) {
+      if (Array.isArray(raw)) return raw;
+      if (raw && typeof raw === "object") {
+        if (Array.isArray(raw.results)) return raw.results;
+        if (Array.isArray(raw.friends)) return raw.friends;
+      }
+      return [];
+    }
+
+    function escapeHtmlSafe(value) {
+      return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function hydrateProfileBanner(u) {
+      if (!u || typeof u !== "object") return;
+      const displayName = (u.full_name || u.username || "").trim();
+      const handle = (u.username || "").trim();
+
+      if (displayName) {
+        const topbarName = document.getElementById("topbarName");
+        const bannerName = document.getElementById("bannerDisplayName");
+        if (topbarName) topbarName.textContent = displayName;
+        if (bannerName) bannerName.textContent = displayName;
+
+        const initials = displayName.slice(0, 2).toUpperCase();
+        const topbarFallback = document.getElementById("topbarAvatarFallback");
+        const bannerFallback = document.getElementById("bannerAvatarFallback");
+        if (topbarFallback) topbarFallback.textContent = initials;
+        if (bannerFallback) bannerFallback.textContent = initials;
+      }
+
+      if (handle) {
+        const bannerHandle = document.getElementById("bannerHandle");
+        if (bannerHandle) bannerHandle.textContent = `@${handle}`;
+      }
+    }
+
+    function hydrateFriendsFromCache() {
+      const cachedList = normalizeFriendsList(readWebCache("friends"));
+      const friendsContainer = document.getElementById("friendsListContainer");
+      const friendsCountSpan = document.getElementById("friendsCountSpan");
+
+      if (!friendsContainer || cachedList.length === 0) return;
+      if (friendsContainer.querySelector(".person-row")) return;
+
+      if (friendsCountSpan) friendsCountSpan.textContent = String(cachedList.length);
+      friendsContainer.innerHTML = cachedList.map((fr) => {
+        const name = fr.full_name || fr.username || "Friend";
+        const uname = fr.username || "";
+        const initials = String(name).slice(0, 2).toUpperCase();
+        const avatarHtml = fr.avatar_url
+          ? `<img src="${escapeHtmlSafe(fr.avatar_url)}" alt="${escapeHtmlSafe(uname)}" class="avatar" />`
+          : `<div class="avatar-fallback">${escapeHtmlSafe(initials)}</div>`;
+        const mutualPart = typeof fr.mutual_count === "number" ? ` &bull; ${fr.mutual_count} mutual friends` : "";
+        const cityPart = fr.city ? ` &bull; ${escapeHtmlSafe(fr.city)}` : "";
+        const unfriendHtml = fr.id
+          ? `<form method="post" action="/friends/remove/${encodeURIComponent(fr.id)}" style="margin: 0;"><button type="submit" class="pill-btn" disabled>Unfriend</button></form>`
+          : "";
+        return `
+          <div class="person-row">
+            <div class="person-info">
+              ${avatarHtml}
+              <div>
+                <div class="person-name">${escapeHtmlSafe(name)}</div>
+                <div class="meta">@${escapeHtmlSafe(uname)}${cityPart}${mutualPart}</div>
+              </div>
+            </div>
+            <div class="row-actions">
+              <a href="/friend/${encodeURIComponent(uname)}" class="pill-btn pill-btn-primary">View Details</a>
+              ${unfriendHtml}
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function hydrateProfileFromCache() {
+      const cachedBoot = readWebCache("bootstrap");
+      const u = cachedBoot && cachedBoot.user ? cachedBoot.user : cachedBoot;
+      if (!u || typeof u !== "object") return;
+
+      hydrateProfileBanner(u);
+      const setIfEmpty = (id, val) => {
+        const el = document.getElementById(id);
+        if (el && !el.value && typeof val === "string") el.value = val;
+      };
+      setIfEmpty("full_name", u.full_name);
+      setIfEmpty("email", u.email);
+      setIfEmpty("date_of_birth", u.date_of_birth);
+      setIfEmpty("anniversary_date", u.anniversary_date);
+      setIfEmpty("phone", u.phone);
+      setIfEmpty("city", u.city);
+      setIfEmpty("favorite_food", u.favorite_food);
+      setIfEmpty("hobbies", u.hobbies);
+      setIfEmpty("bio", u.bio);
+    }
+
+    function applyOfflineUiState() {
+      const offline = isBrowserOffline();
+      const banner = document.getElementById("webOfflineBanner");
+      const serverErr = document.getElementById("serverErrorBanner");
+      const form = document.getElementById("personalDetailsForm");
+      const saveBtn = document.getElementById("saveProfileBtn");
+      const findFriendsCard = document.getElementById("findFriendsCard");
+      const incomingCard = document.getElementById("incomingRequestsCard");
+
+      if (banner) {
+        banner.style.display = offline ? "block" : "none";
+      }
+      if (serverErr && offline) {
+        serverErr.style.display = "none";
+      }
+      if (form) {
+        form.querySelectorAll("input, textarea").forEach((el) => {
+          el.disabled = offline;
+        });
+      }
+      if (saveBtn) {
+        saveBtn.disabled = offline;
+      }
+      if (findFriendsCard) {
+        findFriendsCard.style.display = offline ? "none" : "";
+      }
+      if (incomingCard) {
+        incomingCard.style.display = offline ? "none" : "";
+      }
+
+      if (offline) {
+        hydrateProfileFromCache();
+        hydrateFriendsFromCache();
+      }
+    }
+
+    if (!isBrowserOffline()) {
+      if (SERVER_PROFILE_SNAPSHOT.user && SERVER_PROFILE_SNAPSHOT.user.username) {
+        writeWebCache("bootstrap", SERVER_PROFILE_SNAPSHOT);
+      }
+      if (Array.isArray(SERVER_FRIENDS_SNAPSHOT) && SERVER_FRIENDS_SNAPSHOT.length > 0) {
+        writeWebCache("friends", { results: SERVER_FRIENDS_SNAPSHOT });
+      }
+    }
+
+    hydrateProfileFromCache();
+    hydrateFriendsFromCache();
+
+    window.addEventListener("offline", applyOfflineUiState);
+    window.addEventListener("online", applyOfflineUiState);
+
+    function getCurrentLang() {
+      const attr = (document.documentElement.getAttribute("lang") || "en").trim().toLowerCase();
+      return attr || "en";
+    }
+
+    function syncThemeAndLangLinks() {
+      const btn = document.getElementById("themeToggleBtn");
+      const current = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+      const currentLang = getCurrentLang();
+
+      if (btn) {
+        btn.textContent = current === "dark" ? "☀️ Light" : "🌙 Dark";
+      }
+
+      document.querySelectorAll("a[data-frontend-path]").forEach((a) => {
+        const path = a.getAttribute("data-frontend-path") || "/";
+        a.setAttribute(
+          "href",
+          `${FRONTEND_BASE_URL}${path}?theme=${encodeURIComponent(current)}&lang=${encodeURIComponent(currentLang)}`
+        );
+      });
+    }
+
+    function syncThemeFromStorage() {
+      let saved = null;
+      try {
+        saved = localStorage.getItem("theme");
+      } catch (_) {}
+      const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      const next = saved === "light" || saved === "dark" ? saved : (prefersDark ? "dark" : "light");
+      document.documentElement.setAttribute("data-theme", next);
+      syncThemeAndLangLinks();
+    }
+
+    function toggleTheme() {
+      const current = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+      const next = current === "dark" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", next);
+      try {
+        localStorage.setItem("theme", next);
+      } catch (_) {}
+      syncThemeAndLangLinks();
+    }
+
+    window.addEventListener("storage", function (e) {
+      if (!e.key || e.key === "theme") {
+        syncThemeFromStorage();
+      }
+    });
+    window.addEventListener("focus", syncThemeFromStorage);
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "visible") {
+        syncThemeFromStorage();
+      }
+    });
+
+    syncThemeFromStorage();
+    applyOfflineUiState();
+
+    (function applySavedWebsiteLanguage() {
+      const CACHE_KEY = "circlefeed_translation_cache_v1";
+      const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "INPUT", "SELECT", "OPTION", "CODE", "PRE"]);
+      const targetLang = getCurrentLang();
+      if (!targetLang || targetLang === "en" || !document.body) return;
+
+      let cache = {};
+      try {
+        const raw = localStorage.getItem(CACHE_KEY);
+        if (raw) cache = JSON.parse(raw) || {};
+      } catch (_) {}
+
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      const missingSet = new Set();
+      const nodes = [];
+
+      let cur = walker.nextNode();
+      while (cur) {
+        const parent = cur.parentElement;
+        const trimmed = (cur.nodeValue || "").trim();
+        if (
+          parent &&
+          !SKIP_TAGS.has(parent.tagName) &&
+          trimmed &&
+          trimmed.length <= 500 &&
+          !/^[\d\s:.,/@+-•·|]+$/.test(trimmed) &&
+          !/^@\S+$/.test(trimmed)
+        ) {
+          nodes.push(cur);
+          if (!(cache[targetLang] && cache[targetLang][trimmed])) {
+            missingSet.add(trimmed);
+          }
+        }
+        cur = walker.nextNode();
+      }
+
+      function applyMap(langMap) {
+        nodes.forEach((n) => {
+          const raw = n.nodeValue || "";
+          const trimmed = raw.trim();
+          if (langMap[trimmed]) {
+            const leading = raw.slice(0, raw.length - raw.trimStart().length);
+            const trailing = raw.slice(raw.trimEnd().length);
+            n.nodeValue = `${leading}${langMap[trimmed]}${trailing}`;
+          }
+        });
+      }
+
+      if (cache[targetLang]) {
+        applyMap(cache[targetLang]);
+      }
+
+      if (missingSet.size > 0 && !isBrowserOffline()) {
+        const batch = Array.from(missingSet);
+        fetchWithTimeout("/api/translate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({
+            texts: batch,
+            source_lang: "en",
+            target_lang: targetLang,
+          }),
+        })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((data) => {
+            if (!data || !Array.isArray(data.translations)) return;
+            const nextMap = { ...(cache[targetLang] || {}) };
+            batch.forEach((src, i) => {
+              if (typeof data.translations[i] === "string" && data.translations[i].trim()) {
+                nextMap[src] = data.translations[i];
+              }
+            });
+            cache = { ...cache, [targetLang]: nextMap };
+            try {
+              localStorage.setItem(CACHE_KEY, JSON.stringify(cache));
+            } catch (_) {}
+            applyMap(nextMap);
+          })
+          .catch(() => {});
+      }
+    })();
+  </script>
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("/service-worker.js").catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
