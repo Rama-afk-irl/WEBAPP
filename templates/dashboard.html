@@ -374,6 +374,7 @@
     input[type="email"],
     input[type="date"],
     input[type="file"],
+    select,
     textarea {
       width: 100%;
       border: 1px solid transparent;
@@ -388,11 +389,13 @@
     }
 
     input:focus,
+    select:focus,
     textarea:focus {
       border-color: var(--accent);
     }
 
     input:disabled,
+    select:disabled,
     textarea:disabled {
       opacity: 0.72;
       cursor: not-allowed;
@@ -519,6 +522,36 @@
     {% if err_msg %}
       <div id="serverErrorBanner" class="alert alert-err">{{ err_msg }}</div>
     {% endif %}
+
+    <div id="settingsCard" class="surface-card" style="display: none;">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+        <div>
+          <h2 class="card-title" style="margin-bottom: 4px;">Account &amp; App Settings</h2>
+          <div class="meta">Signed in as @{{ user.username }} ({{ user.auth_provider }})</div>
+        </div>
+        <a href="/dashboard" class="pill-btn">Back to Dashboard</a>
+      </div>
+
+      <div class="form-grid" style="margin-top: 14px;">
+        <div class="form-group">
+          <label for="settingsLangSelect">Interface Language</label>
+          <select id="settingsLangSelect">
+            <option value="en">English (en)</option>
+            <option value="ta">Tamil (ta)</option>
+            <option value="ml">Malayalam (ml)</option>
+            <option value="hi">Hindi (hi)</option>
+            <option value="es">Spanish (es)</option>
+            <option value="fr">French (fr)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Appearance</label>
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <button type="button" class="pill-btn" onclick="toggleTheme()">Toggle Light / Dark</button>
+          </div>
+        </div>
+      </div>
+    </div>
 
     <div class="dash-grid">
       <div>
@@ -994,6 +1027,29 @@
 
     syncThemeFromStorage();
     applyOfflineUiState();
+
+    (function initSettingsSection() {
+      const params = new URLSearchParams(window.location.search);
+      const section = (params.get("section") || "{{ section or '' }}").trim().toLowerCase();
+      const card = document.getElementById("settingsCard");
+      const sel = document.getElementById("settingsLangSelect");
+      if (card && section === "settings") {
+        card.style.display = "block";
+      }
+      if (sel) {
+        sel.value = getCurrentLang();
+        sel.addEventListener("change", function () {
+          const nextLang = (sel.value || "en").trim().toLowerCase();
+          try {
+            localStorage.setItem("circlefeed_language", nextLang);
+            document.cookie = `circlefeed_lang=${encodeURIComponent(nextLang)}; path=/; max-age=31536000; SameSite=Lax`;
+          } catch (_) {}
+          document.documentElement.setAttribute("lang", nextLang);
+          syncThemeAndLangLinks();
+          window.location.reload();
+        });
+      }
+    })();
 
     (function applySavedWebsiteLanguage() {
       const CACHE_KEY = "circlefeed_translation_cache_v1";

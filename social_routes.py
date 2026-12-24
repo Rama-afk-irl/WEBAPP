@@ -68,7 +68,13 @@ def build_social_router(
     profile_update_limiter = _FriendRateLimiter(max_requests=15, window_seconds=60)
 
     @router.get("/dashboard", response_class=HTMLResponse)
-    def dashboard(request: Request, q: str = "", msg: str = "", err: str = ""):
+    def dashboard(
+        request: Request,
+        q: str = "",
+        msg: str = "",
+        err: str = "",
+        section: str = "",
+    ):
         try:
             current_user = get_current_user_fn(request)
             if not current_user:
@@ -183,6 +189,8 @@ def build_social_router(
                         }
                     )
 
+            clean_section = (section or "").strip().lower()
+
             return templates.TemplateResponse(
                 request,
                 "dashboard.html",
@@ -195,6 +203,7 @@ def build_social_router(
                     "outgoing_requests": outgoing_requests,
                     "directory": directory,
                     "search_query": search_term,
+                    "section": clean_section,
                     "msg": msg,
                     "err": err,
                     "frontend_url": os.getenv(
