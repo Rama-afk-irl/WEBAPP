@@ -73,7 +73,7 @@ def build_social_router(
         q: str = "",
         msg: str = "",
         err: str = "",
-        section: str = "",
+        section: str = "feed",
     ):
         try:
             current_user = get_current_user_fn(request)
@@ -189,7 +189,9 @@ def build_social_router(
                         }
                     )
 
-            clean_section = (section or "").strip().lower()
+            clean_section = (section or "feed").strip().lower()
+            if clean_section not in {"feed", "profile", "settings"}:
+                clean_section = "feed"
 
             return templates.TemplateResponse(
                 request,
@@ -251,7 +253,7 @@ def build_social_router(
             ):
                 return JSONResponse({"detail": detail}, status_code=429)
             return RedirectResponse(
-                url=f"/dashboard?err={urlencode({'': detail})[1:]}",
+                url=f"/dashboard?section=profile&err={urlencode({'': detail})[1:]}",
                 status_code=303,
             )
 
@@ -262,7 +264,7 @@ def build_social_router(
             ):
                 return JSONResponse({"detail": upload_err}, status_code=400)
             return RedirectResponse(
-                url=f"/dashboard?err={urlencode({'': upload_err})[1:]}",
+                url=f"/dashboard?section=profile&err={urlencode({'': upload_err})[1:]}",
                 status_code=303,
             )
 
@@ -339,7 +341,8 @@ def build_social_router(
             )
 
         return RedirectResponse(
-            url="/dashboard?msg=Profile+details+saved+successfully", status_code=303
+            url="/dashboard?section=profile&msg=Profile+details+saved+successfully",
+            status_code=303,
         )
 
     @router.post("/friends/request/{target_user_id}")
@@ -351,13 +354,14 @@ def build_social_router(
         uid = current_user["id"]
         if not friend_req_limiter.allow(f"friend_req:{uid}"):
             return RedirectResponse(
-                url="/dashboard?err=Too+many+friend+requests.+Please+wait+a+minute.",
+                url="/dashboard?section=profile&err=Too+many+friend+requests.+Please+wait+a+minute.",
                 status_code=303,
             )
 
         if uid == target_user_id:
             return RedirectResponse(
-                url="/dashboard?err=You+cannot+add+yourself+as+a+friend", status_code=303
+                url="/dashboard?section=profile&err=You+cannot+add+yourself+as+a+friend",
+                status_code=303,
             )
 
         try:
@@ -367,7 +371,8 @@ def build_social_router(
                 ).fetchone()
                 if not target:
                     return RedirectResponse(
-                        url="/dashboard?err=User+not+found", status_code=303
+                        url="/dashboard?section=profile&err=User+not+found",
+                        status_code=303,
                     )
 
                 existing = conn.execute(
@@ -390,10 +395,12 @@ def build_social_router(
                         )
                         conn.commit()
                         return RedirectResponse(
-                            url="/dashboard?msg=Friend+request+accepted", status_code=303
+                            url="/dashboard?section=profile&msg=Friend+request+accepted",
+                            status_code=303,
                         )
                     return RedirectResponse(
-                        url="/dashboard?err=Friend+request+already+exists", status_code=303
+                        url="/dashboard?section=profile&err=Friend+request+already+exists",
+                        status_code=303,
                     )
 
                 conn.execute(
@@ -408,7 +415,7 @@ def build_social_router(
             raise _offline_http_error(exc) from exc
 
         return RedirectResponse(
-            url="/dashboard?msg=Friend+request+sent", status_code=303
+            url="/dashboard?section=profile&msg=Friend+request+sent", status_code=303
         )
 
     @router.post("/friends/accept/{request_id}")
@@ -419,7 +426,7 @@ def build_social_router(
 
         if not friend_req_limiter.allow(f"friend_act:{current_user['id']}"):
             return RedirectResponse(
-                url="/dashboard?err=Too+many+friend+actions.+Please+wait+a+minute.",
+                url="/dashboard?section=profile&err=Too+many+friend+actions.+Please+wait+a+minute.",
                 status_code=303,
             )
 
@@ -439,12 +446,12 @@ def build_social_router(
 
         if cur.rowcount == 0:
             return RedirectResponse(
-                url="/dashboard?err=Friend+request+not+found+or+already+handled",
+                url="/dashboard?section=profile&err=Friend+request+not+found+or+already+handled",
                 status_code=303,
             )
 
         return RedirectResponse(
-            url="/dashboard?msg=Friend+request+accepted", status_code=303
+            url="/dashboard?section=profile&msg=Friend+request+accepted", status_code=303
         )
 
     @router.post("/friends/decline/{request_id}")
@@ -455,7 +462,7 @@ def build_social_router(
 
         if not friend_req_limiter.allow(f"friend_act:{current_user['id']}"):
             return RedirectResponse(
-                url="/dashboard?err=Too+many+friend+actions.+Please+wait+a+minute.",
+                url="/dashboard?section=profile&err=Too+many+friend+actions.+Please+wait+a+minute.",
                 status_code=303,
             )
 
@@ -473,7 +480,7 @@ def build_social_router(
             raise _offline_http_error(exc) from exc
 
         return RedirectResponse(
-            url="/dashboard?msg=Request+removed", status_code=303
+            url="/dashboard?section=profile&msg=Request+removed", status_code=303
         )
 
     @router.post("/friends/remove/{friend_user_id}")
@@ -485,7 +492,7 @@ def build_social_router(
         uid = current_user["id"]
         if not friend_req_limiter.allow(f"friend_act:{uid}"):
             return RedirectResponse(
-                url="/dashboard?err=Too+many+friend+actions.+Please+wait+a+minute.",
+                url="/dashboard?section=profile&err=Too+many+friend+actions.+Please+wait+a+minute.",
                 status_code=303,
             )
 
@@ -504,7 +511,7 @@ def build_social_router(
             raise _offline_http_error(exc) from exc
 
         return RedirectResponse(
-            url="/dashboard?msg=Friend+removed", status_code=303
+            url="/dashboard?section=profile&msg=Friend+removed", status_code=303
         )
 
     @router.get("/friend/{friend_username}", response_class=HTMLResponse)
@@ -521,7 +528,8 @@ def build_social_router(
                 ).fetchone()
                 if not friend:
                     return RedirectResponse(
-                        url="/dashboard?err=User+not+found", status_code=303
+                        url="/dashboard?section=profile&err=User+not+found",
+                        status_code=303,
                     )
 
                 fid = friend["id"]

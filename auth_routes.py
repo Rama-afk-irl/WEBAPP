@@ -104,7 +104,7 @@ def _build_frontend_redirect(request: Request, form_theme: str | None = None) ->
     frontend_url = _get_frontend_url()
     request_origin = f"{request.url.scheme}://{request.url.netloc}".rstrip("/")
     if not frontend_url or frontend_url == request_origin:
-        target_url = f"/dashboard?theme={chosen_theme}"
+        target_url = f"/dashboard?section=feed&theme={chosen_theme}"
     else:
         target_url = f"{frontend_url}/?theme={chosen_theme}"
 
@@ -169,7 +169,7 @@ def build_auth_router(
 
         current_user = get_current_user(request)
         if current_user:
-            return RedirectResponse(url="/dashboard", status_code=302)
+            return RedirectResponse(url="/dashboard?section=feed", status_code=302)
 
         return render_login(request)
 
