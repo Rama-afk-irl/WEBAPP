@@ -103,10 +103,12 @@ def _build_frontend_redirect(request: Request, form_theme: str | None = None) ->
     chosen_theme = _resolve_redirect_theme(request, form_theme)
     frontend_url = _get_frontend_url()
     request_origin = f"{request.url.scheme}://{request.url.netloc}".rstrip("/")
-    if not frontend_url or frontend_url == request_origin:
-        target_url = f"/dashboard?section=feed&theme={chosen_theme}"
-    else:
+
+    # Send web users to the main feed page (Next.js FRONTEND_URL if configured, else /feed)
+    if frontend_url and frontend_url != request_origin:
         target_url = f"{frontend_url}/?theme={chosen_theme}"
+    else:
+        target_url = f"/feed?theme={chosen_theme}"
 
     response = RedirectResponse(url=target_url, status_code=303)
     response.set_cookie(
@@ -169,7 +171,14 @@ def build_auth_router(
 
         current_user = get_current_user(request)
         if current_user:
-            return RedirectResponse(url="/dashboard?section=feed", status_code=302)
+            frontend_url = _get_frontend_url()
+            request_origin = f"{request.url.scheme}://{request.url.netloc}".rstrip("/")
+            target = (
+                f"{frontend_url}/"
+                if (frontend_url and frontend_url != request_origin)
+                else "/feed"
+            )
+            return RedirectResponse(url=target, status_code=302)
 
         return render_login(request)
 

@@ -42,6 +42,7 @@ ALLOWED_IMAGE_TYPES = {
     "image/jpeg": ".jpg",
     "image/png": ".png",
     "image/webp": ".webp",
+    "image/gif": ".gif",
 }
 ADMIN_USERNAMES = {
     u.strip().lower()
@@ -317,14 +318,16 @@ def service_worker():
     )
 
 
-@app.get("/settings", response_class=HTMLResponse)
-def settings_page(request: Request):
+@app.get("/feed", response_class=HTMLResponse)
+def feed_page(request: Request):
     current_user = get_current_user(request)
     if not current_user:
         return RedirectResponse(url="/", status_code=302)
-    qs = request.url.query
-    target = f"/dashboard?section=settings{'&' + qs if qs else ''}"
-    return RedirectResponse(url=target, status_code=302)
+    return templates.TemplateResponse(
+        request,
+        "dashboard.html",
+        context={"user": current_user, "section": "feed"},
+    )
 
 
 app.add_middleware(

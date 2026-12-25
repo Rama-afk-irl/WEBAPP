@@ -35,11 +35,15 @@ export default function SettingsPage() {
   };
   const { t } = langCtx;
 
-  // Keep latest translator function in a ref so callbacks don't re-create on language change
   const tRef = useRef(t);
   useEffect(() => {
     tRef.current = t;
   }, [t]);
+
+  const setLanguageRef = useRef(langCtx.setLanguage);
+  useEffect(() => {
+    setLanguageRef.current = langCtx.setLanguage;
+  }, [langCtx.setLanguage]);
 
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [isOffline, setIsOffline] = useState(false);
@@ -48,7 +52,6 @@ export default function SettingsPage() {
   const [customLangInput, setCustomLangInput] = useState("");
   const [langStatus, setLangStatus] = useState("");
 
-  // Account Activity state
   const [activityItems, setActivityItems] = useState<ActivityLogItem[]>([]);
   const [activityCount, setActivityCount] = useState(0);
   const [totalPosts, setTotalPosts] = useState(0);
@@ -59,44 +62,39 @@ export default function SettingsPage() {
   const [loadingMoreActivity, setLoadingMoreActivity] = useState(false);
   const [activityErrorType, setActivityErrorType] = useState<"" | "timeout" | "error">("");
 
-  // Track active request so overlapping/unmounted fetches are cleanly aborted
   const activityAbortRef = useRef<AbortController | null>(null);
   const langStatusTimerRef = useRef<number | null>(null);
 
-  const persistLanguagePreference = useCallback(
-    (nextLangRaw: string) => {
-      const clean = nextLangRaw.trim().toLowerCase() || "en";
-      setSelectedLang(clean);
+  const persistLanguagePreference = useCallback((nextLangRaw: string) => {
+    const clean = nextLangRaw.trim().toLowerCase() || "en";
+    setSelectedLang(clean);
 
-      try {
-        window.localStorage.setItem("circlefeed_language", clean);
-        document.cookie = `circlefeed_lang=${encodeURIComponent(
-          clean
-        )}; path=/; max-age=31536000; SameSite=Lax`;
-      } catch {
-        // Ignore storage errors
-      }
+    try {
+      window.localStorage.setItem("circlefeed_language", clean);
+      document.cookie = `circlefeed_lang=${encodeURIComponent(
+        clean
+      )}; path=/; max-age=31536000; SameSite=Lax`;
+    } catch {
+      // Ignore storage errors
+    }
 
-      if (typeof document !== "undefined") {
-        document.documentElement.setAttribute("lang", clean);
-      }
+    if (typeof document !== "undefined") {
+      document.documentElement.setAttribute("lang", clean);
+    }
 
-      if (typeof langCtx.setLanguage === "function") {
-        langCtx.setLanguage(clean);
-      }
+    if (typeof setLanguageRef.current === "function") {
+      setLanguageRef.current(clean);
+    }
 
-      setLangStatus(tRef.current("Language updated"));
-      if (langStatusTimerRef.current) {
-        window.clearTimeout(langStatusTimerRef.current);
-      }
-      langStatusTimerRef.current = window.setTimeout(() => {
-        setLangStatus("");
-      }, 2500);
-    },
-    [langCtx]
-  );
+    setLangStatus(tRef.current("Language updated"));
+    if (langStatusTimerRef.current) {
+      window.clearTimeout(langStatusTimerRef.current);
+    }
+    langStatusTimerRef.current = window.setTimeout(() => {
+      setLangStatus("");
+    }, 2500);
+  }, []);
 
-  // Sync theme and initial language after hydration
   useEffect(() => {
     const offline =
       typeof navigator !== "undefined" && navigator.onLine === false;
@@ -208,7 +206,6 @@ export default function SettingsPage() {
       return;
     }
 
-    // Cancel any previous in-flight request before starting a new one
     if (activityAbortRef.current) {
       activityAbortRef.current.abort();
     }
@@ -269,7 +266,6 @@ export default function SettingsPage() {
         return [...prev, ...fetched.filter((item) => !seen.has(item.id))];
       });
     } catch (err) {
-      // Ignore aborts caused by superseded requests or component unmount
       if (err instanceof Error && err.name === "AbortError" && !timedOut) {
         return;
       }
@@ -391,7 +387,6 @@ export default function SettingsPage() {
           </div>
         </div>
 
-        {/* 1. Website Language */}
         <div className="card">
           <div
             style={{
@@ -485,7 +480,6 @@ export default function SettingsPage() {
           </div>
         </div>
 
-        {/* 2. Logged-In Devices */}
         {!isOffline ? (
           <LoggedInDevicesCard apiBaseUrl={API_BASE_URL} />
         ) : (
@@ -499,7 +493,6 @@ export default function SettingsPage() {
           </div>
         )}
 
-        {/* 3. Account Activity */}
         <div className="card">
           <div
             style={{
