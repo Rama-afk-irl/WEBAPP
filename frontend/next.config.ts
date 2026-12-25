@@ -1,11 +1,19 @@
 import type { NextConfig } from "next";
 
+const rawApiUrl = process.env.NEXT_PUBLIC_API_URL;
 const apiOrigin = (
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"
+  rawApiUrl !== undefined ? rawApiUrl : "http://localhost:8000"
 ).replace(/\/$/, "");
-const wsOrigin = apiOrigin
+
+const backendProxyOrigin = (
+  process.env.BACKEND_PROXY_URL ||
+  (apiOrigin.startsWith("http") ? apiOrigin : "https://webapp-o7g2.onrender.com")
+).replace(/\/$/, "");
+
+const wsOrigin = backendProxyOrigin
   .replace(/^https:\/\//i, "wss://")
   .replace(/^http:\/\//i, "ws://");
+
 const supabaseOrigin = (process.env.NEXT_PUBLIC_SUPABASE_URL || "").replace(
   /\/$/,
   ""
@@ -14,6 +22,7 @@ const supabaseOrigin = (process.env.NEXT_PUBLIC_SUPABASE_URL || "").replace(
 const connectSrc = [
   "'self'",
   apiOrigin,
+  backendProxyOrigin,
   wsOrigin,
   supabaseOrigin,
   "https://accounts.google.com",
@@ -27,6 +36,7 @@ const imgSrc = [
   "data:",
   "blob:",
   apiOrigin,
+  backendProxyOrigin,
   supabaseOrigin,
   "https://*.supabase.co",
   "https://lh3.googleusercontent.com",
@@ -76,6 +86,14 @@ const nextConfig: NextConfig = {
     "localhost:3000",
     "127.0.0.1:3000",
   ],
+  async rewrites() {
+    return [
+      {
+        source: "/api/:path*",
+        destination: `${backendProxyOrigin}/api/:path*`,
+      },
+    ];
+  },
   async headers() {
     return [
       {
