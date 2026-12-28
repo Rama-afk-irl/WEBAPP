@@ -13,6 +13,11 @@ DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 _pool: ConnectionPool | None = None
 
 
+def _configure_connection(conn: psycopg.Connection) -> None:
+    # Ensure pooled/transaction-mode connections never retain client-side prepared statements.
+    conn.prepare_threshold = None
+
+
 def get_pool() -> ConnectionPool:
     global _pool
     if _pool is None:
@@ -27,54 +32,48 @@ def get_pool() -> ConnectionPool:
             reconnect_timeout=15.0,
             open=True,
             timeout=15.0,
+            configure=_configure_connection,
             kwargs={
                 "row_factory": dict_row,
                 "autocommit": False,
-                "prepare_threshold": 0,
+                "prepare_threshold": None,
             },
         )
     return _pool
-
-
-def _is_connection_dead(conn: psycopg.Connection) -> bool:
-    if conn.closed or conn.broken:
-        return True
-    try:
-        conn.execute("SELECT 1")
-        conn.rollback()
-        return False
-    except psycopg.Error:
-        return True
 
 
 @contextmanager
 def get_db():
     pool = get_pool()
     with pool.connection() as conn:
-        if _is_connection_dead(conn):
-            conn.close()
-        with pool.connection() if conn.closed else _null_ctx(conn) as active_conn:
+        conn.prepare_threshold = None
+        if conn.closed or conn.broken:
             try:
-                yield active_conn
-            except psycopg.OperationalError:
-                if not active_conn.closed:
-                    try:
-                        active_conn.rollback()
-                    except psycopg.Error:
-                        pass
-                raise
-            except Exception:
-                if not active_conn.closed and not active_conn.broken:
-                    try:
-                        active_conn.rollback()
-                    except psycopg.Error:
-                        pass
-                raise
+                conn.close()
+            except psycopg.Error:
+                pass
+            with pool.connection() as fresh_conn:
+                fresh_conn.prepare_threshold = None
+                try:
+                    yield fresh_conn
+                except psycopg.Error:
+                    if not fresh_conn.closed and not fresh_conn.broken:
+                        try:
+                            fresh_conn.rollback()
+                        except psycopg.Error:
+                            pass
+                    raise
+            return
 
-
-@contextmanager
-def _null_ctx(conn):
-    yield conn
+        try:
+            yield conn
+        except psycopg.Error:
+            if not conn.closed and not conn.broken:
+                try:
+                    conn.rollback()
+                except psycopg.Error:
+                    pass
+            raise
 
 
 def close_pool() -> None:
@@ -85,6 +84,8 @@ def close_pool() -> None:
 
 
 def init_db() -> None:
+    from notifications_service import ensure_notifications_table
+
     statements = [
         """
         CREATE TABLE IF NOT EXISTS users (
@@ -254,4 +255,5 @@ def init_db() -> None:
         with conn.cursor() as cur:
             for stmt in statements:
                 cur.execute(stmt)
+        ensure_notifications_table(conn)
         conn.commit()

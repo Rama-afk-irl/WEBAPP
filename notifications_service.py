@@ -163,13 +163,6 @@ def build_notifications_router(
 ) -> APIRouter:
     router = APIRouter(prefix="/api", tags=["notifications"])
     read_limiter = _NotifRateLimiter(max_requests=60, window_seconds=60)
-    table_ready = False
-
-    def _ensure_once(conn) -> None:
-        nonlocal table_ready
-        if not table_ready:
-            ensure_notifications_table(conn)
-            table_ready = True
 
     def _require_user(request: Request) -> dict[str, Any]:
         user = get_current_user_fn(request)
@@ -184,7 +177,6 @@ def build_notifications_router(
         safe_limit = max(1, min(limit, 100))
 
         with get_db_fn() as conn:
-            _ensure_once(conn)
             rows = conn.execute(
                 """
                 SELECT
@@ -252,7 +244,6 @@ def build_notifications_router(
         read_limiter.check(f"notif_read:{uid}")
 
         with get_db_fn() as conn:
-            _ensure_once(conn)
             if payload.all:
                 conn.execute(
                     """

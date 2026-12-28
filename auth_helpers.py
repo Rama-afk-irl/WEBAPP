@@ -20,8 +20,7 @@ except ImportError:  # pragma: no cover
     PoolTimeout = Exception
 
 DB_CONN_ERRORS = (
-    psycopg.OperationalError,
-    psycopg.InterfaceError,
+    psycopg.Error,
     PoolTimeout,
     OSError,
 )
@@ -244,6 +243,7 @@ def get_current_user(
     db_getter = get_db_fn or get_db
     try:
         with db_getter() as conn:
+            conn.prepare_threshold = None
             user = conn.execute(
                 "SELECT * FROM users WHERE username = %s", (username,)
             ).fetchone()
