@@ -365,9 +365,15 @@ def feed_page(request: Request):
     current_user = get_current_user(request)
     if not current_user:
         return RedirectResponse(url="/", status_code=302)
-    qs = request.url.query
-    target = f"/dashboard?section=feed{'&' + qs if qs else ''}"
-    return RedirectResponse(url=target, status_code=302)
+    frontend_url = os.getenv("FRONTEND_URL", "").strip().rstrip("/")
+    qs = f"?{request.url.query}" if request.url.query else ""
+    if frontend_url:
+        return RedirectResponse(url=f"{frontend_url}/{qs}", status_code=302)
+    return templates.TemplateResponse(
+        request,
+        "dashboard.html",
+        context={"user": current_user, "section": "feed"},
+    )
 
 
 app.add_middleware(
