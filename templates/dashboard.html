@@ -484,7 +484,7 @@
 
   <header class="topbar">
     <div class="topbar-left">
-      <a href="/dashboard" class="brand">CircleFeed</a>
+      <a href="/" data-frontend-path="/" class="brand">CircleFeed</a>
       <div class="user-chip">
         {% if user.avatar_url %}
           <img id="topbarAvatarImg" src="{{ user.avatar_url }}" alt="{{ user.username }}" class="avatar" />
@@ -497,7 +497,7 @@
     </div>
 
     <div class="topbar-actions">
-      <a href="/dashboard" class="pill-btn pill-btn-primary">
+      <a href="/" data-frontend-path="/" class="pill-btn pill-btn-primary">
         Social Feed
       </a>
       <a href="/dashboard?section=settings" data-frontend-path="/settings" class="pill-btn">
@@ -572,7 +572,7 @@
               <a href="/dashboard?section=settings" data-frontend-path="/settings" class="pill-btn">
                 ⚙️ Settings
               </a>
-              <a href="/dashboard" class="pill-btn">
+              <a href="/" data-frontend-path="/" class="pill-btn">
                 ← Back to Feed
               </a>
             </div>
@@ -983,7 +983,7 @@
       }
 
       document.querySelectorAll("a[data-frontend-path]").forEach((a) => {
-        const path = a.getAttribute("data-frontend-path") || "/dashboard";
+        const path = a.getAttribute("data-frontend-path") || "/";
         const base = sameOrigin ? "" : FRONTEND_BASE_URL;
         a.setAttribute(
           "href",
@@ -1137,7 +1137,10 @@
   <script>
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("/service-worker.js").catch(() => {});
+        navigator.serviceWorker
+          .register("/service-worker.js?v=2", { updateViaCache: "none" })
+          .then((reg) => reg.update().catch(() => {}))
+          .catch(() => {});
       });
     }
   </script>
