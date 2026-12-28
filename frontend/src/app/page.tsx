@@ -13,8 +13,14 @@ import {
   API_BASE_URL,
   ApiError,
   AppNotification,
+  authApi,
+  BACKEND_ORIGIN,
+  clearAuthToken,
+  consumeAuthTokenFromHash,
   FriendSearchResult,
   friendsApi,
+  getAuthToken,
+  getWebSocketBaseUrl,
   messagesApi,
   notificationsApi,
   POST_REACTIONS,
@@ -22,6 +28,8 @@ import {
   PostReactionType,
   postsApi,
   PostVisibility,
+  setAuthToken,
+  withAuthHeaders,
 } from "@/lib/api";
 import {
   DetailedUserProfile,
@@ -93,7 +101,7 @@ interface CrossOriginSyncPayload {
 
 const PAGE_SIZE = 10;
 const SECONDARY_TIMEOUT_MS = 12000;
-const NAVIGATION_FALLBACK_MS = 5000;
+const NAVIGATION_FALLBACK_MS = 25000;
 const DIRECT_USER_CACHE_KEY = "circlefeed_web_cache:v1:current_user";
 const DIRECT_FRIENDS_CACHE_KEY = "circlefeed_web_cache:v1:friends";
 const SYNC_HASH_PREFIX = "#cf_sync=";
@@ -349,6 +357,13 @@ export default function SocialFeedPage() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [authRequired, setAuthRequired] = useState(false);
+  const [authMode, setAuthMode] = useState<"login" | "register">("login");
+  const [authUsername, setAuthUsername] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authFullName, setAuthFullName] = useState("");
+  const [authSubmitting, setAuthSubmitting] = useState(false);
+  const [authError, setAuthError] = useState("");
+  const [googleOAuthEnabled, setGoogleOAuthEnabled] = useState(true);
   const [error, setError] = useState("");
   const [navigatingPath, setNavigatingPath] = useState<string | null>(null);
   const [isOffline, setIsOffline] = useState<boolean>(false);
@@ -435,6 +450,7 @@ export default function SocialFeedPage() {
   }, []);
 
   useEffect(() => {
+    consumeAuthTokenFromHash();
     const synced = consumeSyncHash();
     const cachedUser = synced?.user || readCurrentUserOffline();
     if (cachedUser) {
@@ -501,14 +517,14 @@ export default function SocialFeedPage() {
         fd.append("avatar", profileAvatarFile);
       }
 
-      const res = await fetch(`${API_BASE_URL}/profile/update`, {
+      const res = await fetch(`${BACKEND_ORIGIN}/profile/update`, {
         method: "POST",
         credentials: "include",
-        headers: {
+        headers: withAuthHeaders({
           Accept: "application/json",
           "X-Request-Id": traceId,
           "X-Session-Id": getSessionId(),
-        },
+        }),
         body: fd,
       });
       const data = await res.json().catch(() => ({}));
@@ -665,7 +681,7 @@ export default function SocialFeedPage() {
           ? cachedFriendsRef.current
           : readFriendsOffline(),
     });
-    return `${API_BASE_URL}${path}${separator}theme=${encodeURIComponent(
+    return `${BACKEND_ORIGIN}${path}${separator}theme=${encodeURIComponent(
       currentTheme
     )}&lang=${encodeURIComponent(activeLang)}${syncHash}`;
   }
@@ -1024,8 +1040,15 @@ export default function SocialFeedPage() {
         );
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
+          clearAuthToken();
           setAuthRequired(true);
+          setCurrentUser(null);
+          currentUserRef.current = null;
           clearLogUserContext();
+          void authApi
+            .providers()
+            .then((p) => setGoogleOAuthEnabled(Boolean(p.google)))
+            .catch(() => {});
           logEvent("warn", "session_unauthorized", undefined, {
             durationMs: Date.now() - startedAt,
             action: "session_auth",
@@ -1067,6 +1090,7 @@ export default function SocialFeedPage() {
   );
 
   useEffect(() => {
+    consumeAuthTokenFromHash();
     const initiallyOffline = isBrowserOffline();
     if (initiallyOffline) {
       setIsOffline(true);
@@ -1144,11 +1168,11 @@ export default function SocialFeedPage() {
     let connectTimer: ReturnType<typeof setTimeout> | null = null;
     let disposed = false;
 
-    const wsBase = API_BASE_URL.replace(/^https/i, "wss").replace(
-      /^http/i,
-      "ws"
-    );
-    const wsUrl = `${wsBase}/ws/feed`;
+    const wsBase = getWebSocketBaseUrl();
+    const wsToken = getAuthToken();
+    const wsUrl = wsToken
+      ? `${wsBase}/ws/feed?token=${encodeURIComponent(wsToken)}`
+      : `${wsBase}/ws/feed`;
 
     function connect() {
       if (disposed) return;
@@ -1361,6 +1385,9 @@ export default function SocialFeedPage() {
             intent: "Maintain real-time feed socket",
           }
         );
+        if (ev.code === 4401) {
+          return;
+        }
         reconnectTimer = setTimeout(connect, 2000);
       };
 
@@ -1723,10 +1750,10 @@ export default function SocialFeedPage() {
         method: "POST",
         body: formData,
         credentials: "include",
-        headers: {
+        headers: withAuthHeaders({
           "X-Request-Id": traceId,
           "X-Session-Id": getSessionId(),
-        },
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.url) {
@@ -2281,6 +2308,96 @@ export default function SocialFeedPage() {
     ? currentUser.full_name || currentUser.username
     : "YOU";
   const currentUserInitials = currentUserLabel.slice(0, 2).toUpperCase();
+  async function handleAuthSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (authSubmitting) return;
+    const cleanUsername = authUsername.trim();
+    if (!cleanUsername || !authPassword) {
+      setAuthError("Please enter your username and password.");
+      return;
+    }
+
+    setAuthSubmitting(true);
+    setAuthError("");
+    setError("");
+    try {
+      const res =
+        authMode === "register"
+          ? await authApi.register(
+              cleanUsername,
+              authPassword,
+              authFullName.trim()
+            )
+          : await authApi.login(cleanUsername, authPassword);
+
+      if (res.access_token) {
+        setAuthToken(res.access_token);
+      }
+      if (res.user) {
+        setCurrentUser(res.user);
+        currentUserRef.current = res.user;
+        saveCurrentUserOffline(res.user);
+        setLogContext({
+          userId: res.user.id,
+          username: res.user.username,
+        });
+      }
+      setAuthPassword("");
+      setAuthRequired(false);
+      void loadFeed(1, { append: false });
+      void loadBootstrapAndFriends();
+      void loadNotifications();
+      void loadUnreadDmCount();
+      void loadIncomingRequests();
+      void loadSuggestions();
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Could not sign in right now.";
+      setAuthError(message);
+    } finally {
+      setAuthSubmitting(false);
+    }
+  }
+
+  async function handleLogout() {
+    try {
+      await authApi.logout();
+    } catch {
+      // Clear client state even if backend request fails
+    }
+    clearAuthToken();
+    clearLogUserContext();
+    try {
+      if (typeof window !== "undefined" && window.localStorage) {
+        window.localStorage.removeItem(DIRECT_USER_CACHE_KEY);
+        window.localStorage.removeItem("circlefeed_web_cache:v1:bootstrap");
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    setCurrentUser(null);
+    currentUserRef.current = null;
+    setPosts([]);
+    setNotifications([]);
+    setUnreadNotificationsCount(0);
+    setUnreadDmCount(0);
+    setAuthRequired(true);
+    setActiveTab("for_you");
+  }
+
+  function buildGoogleAuthUrl(): string {
+    const currentTheme =
+      typeof document !== "undefined" &&
+      document.documentElement.getAttribute("data-theme") === "dark"
+        ? "dark"
+        : "light";
+    const params = new URLSearchParams({ theme: currentTheme });
+    if (typeof window !== "undefined" && window.location?.origin) {
+      params.set("redirect_to", window.location.origin);
+    }
+    return `${BACKEND_ORIGIN}/auth/google?${params.toString()}`;
+  }
+
   const hasSearchText = friendQuery.trim().length > 0;
   const totalBellBadgeCount = unreadNotificationsCount + celebrations.length;
 
@@ -2730,21 +2847,23 @@ export default function SocialFeedPage() {
               )}
             </>
           )}
-          <button
-            type="button"
-            onClick={() => setActiveTab("profile")}
-            className={`icon-pill${activeTab === "profile" ? " active" : ""}`}
-            style={{
-              cursor: "pointer",
-              background:
-                activeTab === "profile" ? "var(--accent-soft)" : undefined,
-              color: activeTab === "profile" ? "var(--accent)" : undefined,
-              borderColor:
-                activeTab === "profile" ? "var(--accent)" : undefined,
-            }}
-          >
-            <span>{t("Profile")}</span>
-          </button>
+          {!authRequired && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("profile")}
+              className={`icon-pill${activeTab === "profile" ? " active" : ""}`}
+              style={{
+                cursor: "pointer",
+                background:
+                  activeTab === "profile" ? "var(--accent-soft)" : undefined,
+                color: activeTab === "profile" ? "var(--accent)" : undefined,
+                borderColor:
+                  activeTab === "profile" ? "var(--accent)" : undefined,
+              }}
+            >
+              <span>{t("Profile")}</span>
+            </button>
+          )}
         </div>
       </header>
 
@@ -2771,26 +2890,150 @@ export default function SocialFeedPage() {
         {authRequired ? (
           <div
             className="card"
-            style={{ maxWidth: 480, margin: "32px auto", textAlign: "center" }}
+            style={{ maxWidth: 420, margin: "32px auto", padding: 26 }}
           >
-            <h2 style={{ marginTop: 0 }}>{t("Welcome to CircleFeed")}</h2>
-            <p className="meta" style={{ fontSize: 14, marginBottom: 18 }}>
+            <h2 style={{ marginTop: 0, marginBottom: 6, textAlign: "center" }}>
+              {t("Welcome to CircleFeed")}
+            </h2>
+            <p
+              className="meta"
+              style={{ fontSize: 13.5, marginBottom: 18, textAlign: "center" }}
+            >
               {t(
                 "Sign in to share updates, connect with friends, and react to posts."
               )}
             </p>
-            <a
-              href={`${API_BASE_URL}/`}
-              onClick={(e) => handleBackendNav(e, "/")}
-              className="btn-publish"
+
+            <div
               style={{
-                textDecoration: "none",
-                display: "inline-flex",
-                alignItems: "center",
+                display: "grid",
+                gridTemplateColumns: "1fr 1fr",
+                gap: 8,
+                marginBottom: 16,
               }}
             >
-              {t("Sign In to Continue")}
-            </a>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode("login");
+                  setAuthError("");
+                }}
+                className={`btn-mini${authMode === "login" ? "" : " subtle"}`}
+                style={{ padding: "9px 12px", fontSize: 13.5 }}
+              >
+                {t("Login")}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode("register");
+                  setAuthError("");
+                }}
+                className={`btn-mini${authMode === "register" ? "" : " subtle"}`}
+                style={{ padding: "9px 12px", fontSize: 13.5 }}
+              >
+                {t("Register")}
+              </button>
+            </div>
+
+            {authError && (
+              <div className="alert-err" style={{ marginBottom: 14 }}>
+                {authError}
+              </div>
+            )}
+
+            <form
+              onSubmit={handleAuthSubmit}
+              style={{ display: "grid", gap: 12 }}
+            >
+              <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
+                <span className="meta">{t("Username")}</span>
+                <input
+                  type="text"
+                  className="url-pill"
+                  value={authUsername}
+                  onChange={(e) => setAuthUsername(e.target.value)}
+                  autoComplete="username"
+                  required
+                />
+              </label>
+
+              {authMode === "register" && (
+                <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
+                  <span className="meta">{t("Full Name")}</span>
+                  <input
+                    type="text"
+                    className="url-pill"
+                    value={authFullName}
+                    onChange={(e) => setAuthFullName(e.target.value)}
+                    autoComplete="name"
+                    placeholder={t("Optional")}
+                  />
+                </label>
+              )}
+
+              <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
+                <span className="meta">
+                  {authMode === "register"
+                    ? t("Password (min 6 chars)")
+                    : t("Password")}
+                </span>
+                <input
+                  type="password"
+                  className="url-pill"
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                  autoComplete={
+                    authMode === "register" ? "new-password" : "current-password"
+                  }
+                  minLength={authMode === "register" ? 6 : undefined}
+                  required
+                />
+              </label>
+
+              <button
+                type="submit"
+                className="btn-publish"
+                disabled={authSubmitting}
+                style={{ width: "100%", padding: "10px 14px", marginTop: 2 }}
+              >
+                {authSubmitting
+                  ? t("Signing in...")
+                  : authMode === "register"
+                    ? t("Create Account")
+                    : t("Sign In")}
+              </button>
+            </form>
+
+            {googleOAuthEnabled && (
+              <>
+                <div
+                  className="meta"
+                  style={{
+                    textAlign: "center",
+                    margin: "14px 0",
+                    fontSize: 12.5,
+                  }}
+                >
+                  {t("or continue with")}
+                </div>
+                <a
+                  href={buildGoogleAuthUrl()}
+                  className="btn-mini subtle"
+                  style={{
+                    display: "flex",
+                    justifyContent: "center",
+                    alignItems: "center",
+                    width: "100%",
+                    padding: "9px 14px",
+                    textDecoration: "none",
+                    fontSize: 13.5,
+                  }}
+                >
+                  {t("Continue with Google")}
+                </a>
+              </>
+            )}
           </div>
         ) : (
           <div className="feed-grid">
@@ -2951,16 +3194,26 @@ export default function SocialFeedPage() {
                     <h2 style={{ margin: 0, fontSize: 18 }}>
                       {t("Your Profile")}
                     </h2>
-                    <a
-                      href={`${API_BASE_URL}/dashboard`}
-                      onClick={(e) => handleBackendNav(e, "/dashboard")}
-                      className="btn-mini subtle"
-                      style={{ textDecoration: "none" }}
-                    >
-                      {navigatingPath === "/dashboard"
-                        ? t("Opening...")
-                        : t("Full Dashboard")}
-                    </a>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      <a
+                        href={`${BACKEND_ORIGIN}/dashboard`}
+                        onClick={(e) => handleBackendNav(e, "/dashboard")}
+                        className="btn-mini subtle"
+                        style={{ textDecoration: "none" }}
+                      >
+                        {navigatingPath === "/dashboard"
+                          ? t("Opening...")
+                          : t("Full Dashboard")}
+                      </a>
+                      <button
+                        type="button"
+                        onClick={handleLogout}
+                        className="btn-mini subtle"
+                        style={{ cursor: "pointer" }}
+                      >
+                        {t("Log out")}
+                      </button>
+                    </div>
                   </div>
 
                   {currentUser && (
@@ -4349,7 +4602,7 @@ export default function SocialFeedPage() {
 
               {!isOffline && (
                 <a
-                  href={`${API_BASE_URL}/${
+                  href={`${BACKEND_ORIGIN}/${
                     isOwnSelectedProfile
                       ? "dashboard"
                       : `friend/${selectedFriend.username}`

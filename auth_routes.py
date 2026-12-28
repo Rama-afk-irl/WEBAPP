@@ -3,13 +3,14 @@ import os
 import re
 import time
 from typing import Callable
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlparse
 
 from fastapi import APIRouter, Form, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 import httpx
 import psycopg
+from pydantic import BaseModel
 
 from auth_helpers import (
     create_mobile_access_token,
@@ -22,10 +23,71 @@ from auth_helpers import (
 )
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,30}$")
+_VERCEL_ORIGIN_RE = re.compile(r"^https://[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*\.vercel\.app$")
 
 
-def _get_frontend_url() -> str:
-    return os.getenv("FRONTEND_URL", "").strip().rstrip("/")
+class _WebLoginPayload(BaseModel):
+    username: str
+    password: str
+    theme: str | None = None
+
+
+class _WebRegisterPayload(BaseModel):
+    username: str
+    password: str
+    full_name: str = ""
+    theme: str | None = None
+
+
+def _get_request_origin(request: Request) -> str:
+    proto = (
+        (request.headers.get("x-forwarded-proto") or request.url.scheme or "http")
+        .split(",")[0]
+        .strip()
+        .lower()
+    )
+    host = (
+        (request.headers.get("x-forwarded-host") or request.url.netloc or "")
+        .split(",")[0]
+        .strip()
+    )
+    return f"{proto}://{host}".rstrip("/") if host else ""
+
+
+def _is_local_origin(url: str) -> bool:
+    parsed = urlparse(url)
+    return (parsed.hostname or "").lower() in {"localhost", "127.0.0.1"}
+
+
+def _get_frontend_url(request: Request | None = None) -> str:
+    configured = os.getenv("FRONTEND_URL", "").strip().rstrip("/")
+    if not configured:
+        return ""
+    if request is not None:
+        req_origin = _get_request_origin(request)
+        if req_origin and not _is_local_origin(req_origin) and _is_local_origin(configured):
+            return ""
+    return configured
+
+
+def _normalize_safe_frontend_origin(raw_url: str | None) -> str | None:
+    if not raw_url:
+        return None
+    cleaned = raw_url.strip().rstrip("/")
+    parsed = urlparse(cleaned)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        return None
+    origin = f"{parsed.scheme.lower()}://{parsed.netloc}".rstrip("/")
+    configured = os.getenv("FRONTEND_URL", "").strip().rstrip("/")
+    raw_origins = os.getenv("FRONTEND_ORIGINS", "")
+    allowed = {
+        o.strip().rstrip("/")
+        for o in [configured, *raw_origins.split(",")]
+        if o and o.strip()
+    }
+    if origin in allowed or _VERCEL_ORIGIN_RE.match(origin):
+        return origin
+    return None
 
 
 def _get_mobile_redirect_default() -> str:
@@ -99,24 +161,40 @@ def _apply_no_store(response):
     return response
 
 
-def _build_frontend_redirect(request: Request, form_theme: str | None = None) -> RedirectResponse:
+def _build_frontend_redirect(
+    request: Request,
+    form_theme: str | None = None,
+    *,
+    username: str | None = None,
+    sid: str | None = None,
+) -> RedirectResponse:
     chosen_theme = _resolve_redirect_theme(request, form_theme)
-    frontend_url = _get_frontend_url()
-    request_origin = f"{request.url.scheme}://{request.url.netloc}".rstrip("/")
+    oauth_frontend = _normalize_safe_frontend_origin(
+        request.session.pop("oauth_frontend_url", None)
+    )
+    frontend_url = oauth_frontend or _get_frontend_url(request)
+    request_origin = _get_request_origin(request)
 
     # Send web users to the main feed page (Next.js FRONTEND_URL if configured, else /feed)
     if frontend_url and frontend_url != request_origin:
-        target_url = f"{frontend_url}/?theme={chosen_theme}"
+        resolved_user = username or request.session.get("user")
+        resolved_sid = sid or request.session.get("sid")
+        token_fragment = ""
+        if isinstance(resolved_user, str) and resolved_user and isinstance(resolved_sid, str) and resolved_sid:
+            web_token = create_mobile_access_token(resolved_user, resolved_sid)
+            token_fragment = f"#cf_token={quote(web_token)}"
+        target_url = f"{frontend_url}/?theme={chosen_theme}{token_fragment}"
     else:
         target_url = f"/feed?theme={chosen_theme}"
 
     response = RedirectResponse(url=target_url, status_code=303)
+    same_site = "none" if _is_https_request(request) and frontend_url and frontend_url != request_origin else "lax"
     response.set_cookie(
         "theme",
         chosen_theme,
         path="/",
         max_age=31536000,
-        samesite="lax",
+        samesite=same_site,
         secure=_is_https_request(request),
     )
     return _apply_no_store(response)
@@ -171,16 +249,179 @@ def build_auth_router(
 
         current_user = get_current_user(request)
         if current_user:
-            frontend_url = _get_frontend_url()
-            request_origin = f"{request.url.scheme}://{request.url.netloc}".rstrip("/")
-            target = (
-                f"{frontend_url}/"
-                if (frontend_url and frontend_url != request_origin)
-                else "/feed"
-            )
+            frontend_url = _get_frontend_url(request)
+            request_origin = _get_request_origin(request)
+            if frontend_url and frontend_url != request_origin:
+                sid = request.session.get("sid")
+                token_fragment = ""
+                if isinstance(sid, str) and sid:
+                    web_token = create_mobile_access_token(current_user["username"], sid)
+                    token_fragment = f"#cf_token={quote(web_token)}"
+                target = f"{frontend_url}/{token_fragment}"
+            else:
+                target = "/feed"
             return RedirectResponse(url=target, status_code=302)
 
         return render_login(request)
+
+    @router.post("/api/auth/login")
+    def api_auth_login(request: Request, payload: _WebLoginPayload):
+        if not login_limiter.allow(_client_key(request, "login")):
+            return _apply_no_store(
+                JSONResponse(
+                    {"detail": "Too many sign-in attempts. Please wait a minute and try again."},
+                    status_code=429,
+                )
+            )
+
+        clean_username = payload.username.strip()
+        with get_db_fn() as conn:
+            row = conn.execute(
+                """
+                SELECT id, username, full_name, avatar_url, password_hash FROM users
+                WHERE username = %s AND auth_provider = 'local'
+                """,
+                (clean_username,),
+            ).fetchone()
+
+        if not row or not verify_password(payload.password, row["password_hash"]):
+            return _apply_no_store(
+                JSONResponse({"detail": "Invalid username or password."}, status_code=401)
+            )
+
+        with get_db_fn() as conn:
+            sid = create_user_session(conn, row["id"], request, platform="web")
+            conn.commit()
+
+        request.session.clear()
+        request.session["user"] = row["username"]
+        request.session["sid"] = sid
+        request.session["show_celebration_popup"] = True
+
+        token = create_mobile_access_token(row["username"], sid)
+        return _apply_no_store(
+            JSONResponse(
+                {
+                    "ok": True,
+                    "access_token": token,
+                    "user": {
+                        "id": row["id"],
+                        "username": row["username"],
+                        "full_name": row["full_name"] or "",
+                        "avatar_url": row["avatar_url"] or "",
+                    },
+                }
+            )
+        )
+
+    @router.post("/api/auth/register")
+    def api_auth_register(request: Request, payload: _WebRegisterPayload):
+        if not register_limiter.allow(_client_key(request, "register")):
+            return _apply_no_store(
+                JSONResponse(
+                    {"detail": "Too many registration attempts. Please try again in a minute."},
+                    status_code=429,
+                )
+            )
+
+        clean_username = payload.username.strip()
+        clean_full_name = payload.full_name.strip()
+
+        if not USERNAME_RE.match(clean_username):
+            return _apply_no_store(
+                JSONResponse(
+                    {"detail": "Username must be 3–30 characters (letters, numbers, _, ., -)."},
+                    status_code=400,
+                )
+            )
+
+        if len(payload.password) < 6:
+            return _apply_no_store(
+                JSONResponse(
+                    {"detail": "Password must be at least 6 characters."},
+                    status_code=400,
+                )
+            )
+
+        password_hash = hash_password(payload.password)
+        try:
+            with get_db_fn() as conn:
+                existing = conn.execute(
+                    "SELECT id FROM users WHERE username = %s",
+                    (clean_username,),
+                ).fetchone()
+                if existing:
+                    return _apply_no_store(
+                        JSONResponse({"detail": "Username is already taken."}, status_code=409)
+                    )
+
+                row = conn.execute(
+                    """
+                    INSERT INTO users (username, full_name, password_hash, auth_provider)
+                    VALUES (%s, %s, %s, 'local')
+                    RETURNING id, username, full_name, avatar_url
+                    """,
+                    (clean_username, clean_full_name, password_hash),
+                ).fetchone()
+                sid = create_user_session(conn, row["id"], request, platform="web")
+                conn.commit()
+        except psycopg.Error:
+            return _apply_no_store(
+                JSONResponse({"detail": "Could not create account right now."}, status_code=500)
+            )
+
+        request.session.clear()
+        request.session["user"] = row["username"]
+        request.session["sid"] = sid
+        request.session["show_celebration_popup"] = True
+
+        token = create_mobile_access_token(row["username"], sid)
+        return _apply_no_store(
+            JSONResponse(
+                {
+                    "ok": True,
+                    "access_token": token,
+                    "user": {
+                        "id": row["id"],
+                        "username": row["username"],
+                        "full_name": row["full_name"] or "",
+                        "avatar_url": row["avatar_url"] or "",
+                    },
+                },
+                status_code=201,
+            )
+        )
+
+    @router.get("/api/auth/providers")
+    def api_auth_providers():
+        return {
+            "local": True,
+            "google": bool(google_client_id and google_client_secret),
+        }
+
+    @router.post("/api/auth/logout")
+    def api_auth_logout(request: Request):
+        sid = request.session.get("sid")
+        auth_header = request.headers.get("Authorization", "")
+        if auth_header.startswith("Bearer "):
+            _, bearer_sid = verify_mobile_access_token(
+                auth_header.removeprefix("Bearer ").strip()
+            )
+            sid = bearer_sid or sid
+
+        if sid:
+            with get_db_fn() as conn:
+                conn.execute(
+                    """
+                    UPDATE user_sessions
+                    SET revoked_at = NOW()
+                    WHERE id = %s AND revoked_at IS NULL
+                    """,
+                    (sid,),
+                )
+                conn.commit()
+        request.session.clear()
+        return _apply_no_store(JSONResponse({"ok": True}))
 
     @router.post("/login/local")
     def login_local(
@@ -341,6 +582,7 @@ def build_auth_router(
         theme: str | None = None,
         platform: str | None = None,
         mobile_redirect_uri: str | None = None,
+        redirect_to: str | None = None,
     ):
         if not (google_client_id and google_client_secret):
             raise HTTPException(status_code=400, detail="Google OAuth is not configured.")
@@ -361,8 +603,14 @@ def build_auth_router(
                 else _get_mobile_redirect_default()
             )
             request.session["mobile_redirect_uri"] = target_uri
+            request.session.pop("oauth_frontend_url", None)
         else:
             request.session.pop("mobile_redirect_uri", None)
+            safe_frontend = _normalize_safe_frontend_origin(redirect_to)
+            if safe_frontend:
+                request.session["oauth_frontend_url"] = safe_frontend
+            else:
+                request.session.pop("oauth_frontend_url", None)
 
         state = os.urandom(16).hex()
         request.session["oauth_state"] = state

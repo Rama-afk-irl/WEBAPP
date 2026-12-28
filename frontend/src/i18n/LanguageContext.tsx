@@ -9,7 +9,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { API_BASE_URL } from "@/lib/api";
+import { API_BASE_URL, withAuthHeaders } from "@/lib/api";
 
 const LANG_STORAGE_KEY = "circlefeed_language";
 const CACHE_STORAGE_KEY = "circlefeed_translation_cache_v1";
@@ -92,7 +92,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
       try {
         const res = await fetch(`${API_BASE_URL}/api/translate`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: withAuthHeaders({ "Content-Type": "application/json" }),
           credentials: "include",
           body: JSON.stringify({
             texts: missing,

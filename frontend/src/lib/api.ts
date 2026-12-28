@@ -5,9 +5,103 @@ import {
   logEvent,
 } from "@/utils/logger";
 
+const isProd = process.env.NODE_ENV === "production";
+const PROD_BACKEND_URL = "https://webapp-o7g2.onrender.com";
+const DEV_BACKEND_URL = "http://127.0.0.1:8000";
+
+const rawEnvApiUrl = process.env.NEXT_PUBLIC_API_URL;
+
+// Option A: In production, default to "" (same-origin) so /api/* hits the
+// Next.js rewrite in next.config.ts and avoids cross-site cookie blocking.
 export const API_BASE_URL = (
-  process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000"
+  rawEnvApiUrl !== undefined ? rawEnvApiUrl : isProd ? "" : DEV_BACKEND_URL
 ).replace(/\/+$/, "");
+
+// Always keep an explicit absolute backend origin for OAuth redirects & WebSockets.
+export const BACKEND_ORIGIN = (
+  rawEnvApiUrl && rawEnvApiUrl.startsWith("http")
+    ? rawEnvApiUrl
+    : isProd
+      ? PROD_BACKEND_URL
+      : DEV_BACKEND_URL
+).replace(/\/+$/, "");
+
+export function getWebSocketBaseUrl(): string {
+  const wsSource = (
+    process.env.NEXT_PUBLIC_WS_URL || BACKEND_ORIGIN
+  ).replace(/\/+$/, "");
+  return wsSource.replace(/^https:/i, "wss:").replace(/^http:/i, "ws:");
+}
+
+export const AUTH_TOKEN_STORAGE_KEY = "circlefeed_web_auth_token";
+const TOKEN_HASH_PARAM = "cf_token";
+
+export function setAuthToken(token: string): void {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return;
+    if (token) {
+      window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, token);
+    }
+  } catch {
+    // Ignore restricted storage errors
+  }
+}
+
+export function clearAuthToken(): void {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return;
+    window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+  } catch {
+    // Ignore restricted storage errors
+  }
+}
+
+export function consumeAuthTokenFromHash(): string | null {
+  try {
+    if (typeof window === "undefined") return null;
+    const rawHash = window.location.hash || "";
+    if (!rawHash || !rawHash.includes(`${TOKEN_HASH_PARAM}=`)) return null;
+
+    const hashBody = rawHash.startsWith("#") ? rawHash.slice(1) : rawHash;
+    const params = new URLSearchParams(hashBody);
+    const token = params.get(TOKEN_HASH_PARAM);
+    if (!token) return null;
+
+    setAuthToken(token);
+    params.delete(TOKEN_HASH_PARAM);
+    const nextHash = params.toString();
+    if (window.history && typeof window.history.replaceState === "function") {
+      window.history.replaceState(
+        null,
+        "",
+        `${window.location.pathname}${window.location.search}${nextHash ? `#${nextHash}` : ""}`
+      );
+    }
+    return token;
+  } catch {
+    return null;
+  }
+}
+
+export function getAuthToken(): string | null {
+  const fromHash = consumeAuthTokenFromHash();
+  if (fromHash) return fromHash;
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return null;
+    return window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function withAuthHeaders(init?: HeadersInit): Headers {
+  const headers = new Headers(init || {});
+  const token = getAuthToken();
+  if (token && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  return headers;
+}
 
 export type UnauthorizedHandler = () => void | Promise<void>;
 
@@ -142,7 +236,7 @@ export async function apiFetch<T>(
 ): Promise<T> {
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
   const url = `${API_BASE_URL}${normalizedPath}`;
-  const headers = new Headers(options.headers || {});
+  const headers = withAuthHeaders(options.headers);
   const method = (options.method || "GET").toUpperCase();
   const startedAt = Date.now();
   const traceId = createTraceId("api");
@@ -157,14 +251,25 @@ export async function apiFetch<T>(
   headers.set("X-Request-Id", traceId);
   headers.set("X-Session-Id", getSessionId());
 
+  const controller = options.signal ? null : new AbortController();
+  const timeoutId = controller
+    ? setTimeout(() => controller.abort(), 25000)
+    : null;
+
   let response: Response;
   try {
     response = await fetch(url, {
       ...options,
       headers,
       credentials: "include",
+      signal: options.signal ?? controller?.signal,
     });
   } catch (err) {
+    if (timeoutId) clearTimeout(timeoutId);
+    const wrappedErr =
+      err instanceof Error && err.name === "AbortError"
+        ? new Error("Request timed out")
+        : err;
     logEvent(
       "error",
       "api_request_failed",
@@ -175,11 +280,12 @@ export async function apiFetch<T>(
         action: "api_fetch",
         intent: `${method} ${normalizedPath}`,
         outcome: "failed",
-        error: err,
+        error: wrappedErr,
       }
     );
-    throw err;
+    throw wrappedErr;
   }
+  if (timeoutId) clearTimeout(timeoutId);
 
   const isJson = response.headers
     .get("content-type")
@@ -193,6 +299,7 @@ export async function apiFetch<T>(
     const apiErr = new ApiError(response.status, message);
 
     if (response.status === 401) {
+      clearAuthToken();
       clearLogUserContext();
       if (unauthorizedHandler) {
         void Promise.resolve(unauthorizedHandler()).catch(() => {});
@@ -217,6 +324,38 @@ export async function apiFetch<T>(
 
   return data as T;
 }
+
+export interface AuthSessionUser {
+  id: number;
+  username: string;
+  full_name: string;
+  avatar_url: string;
+}
+
+export interface AuthSessionResponse {
+  ok: boolean;
+  access_token: string;
+  user: AuthSessionUser;
+}
+
+export const authApi = {
+  login: (username: string, password: string) =>
+    apiFetch<AuthSessionResponse>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ username, password }),
+    }),
+  register: (username: string, password: string, full_name = "") =>
+    apiFetch<AuthSessionResponse>("/api/auth/register", {
+      method: "POST",
+      body: JSON.stringify({ username, password, full_name }),
+    }),
+  logout: () =>
+    apiFetch<{ ok: boolean }>("/api/auth/logout", {
+      method: "POST",
+    }),
+  providers: () =>
+    apiFetch<{ local: boolean; google: boolean }>("/api/auth/providers"),
+};
 
 export const postsApi = {
   listPosts: (page = 1, pageSize = 10) =>

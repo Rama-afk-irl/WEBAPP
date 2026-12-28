@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 import os
 import asyncio
 import json
+import re
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -52,7 +53,13 @@ ADMIN_USERNAMES = {
 MAX_AVATAR_BYTES = 3 * 1024 * 1024  # 3 MB
 
 CSRF_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
-CSRF_EXEMPT_PATHS = {"/login/local", "/register/local", "/auth/google/callback"}
+CSRF_EXEMPT_PATHS = {
+    "/login/local",
+    "/register/local",
+    "/auth/google/callback",
+    "/api/auth/login",
+    "/api/auth/register",
+}
 DIRECTED_EVENT_TYPES = {"dm_created", "dm_read", "notification_created"}
 
 
@@ -207,13 +214,36 @@ raw_origins = os.getenv(
     "FRONTEND_ORIGINS",
     "http://localhost:3000,http://127.0.0.1:3000,http://192.168.5.1:3000,http://192.168.29.44:8000",
 )
+extra_origins = [
+    os.getenv("FRONTEND_URL", ""),
+    os.getenv("RENDER_EXTERNAL_URL", ""),
+]
 allowed_origins = list(
     dict.fromkeys(
         origin.strip().rstrip("/")
-        for origin in raw_origins.split(",")
-        if origin.strip()
+        for origin in [*raw_origins.split(","), *extra_origins]
+        if origin and origin.strip()
     )
 )
+frontend_origin_regex = os.getenv(
+    "FRONTEND_ORIGIN_REGEX",
+    r"^https://[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*\.vercel\.app$",
+).strip()
+_compiled_origin_regex = (
+    re.compile(frontend_origin_regex) if frontend_origin_regex else None
+)
+
+
+def _is_allowed_origin(origin: str | None) -> bool:
+    cleaned = (origin or "").strip().rstrip("/")
+    if not cleaned:
+        return False
+    if cleaned in allowed_origins:
+        return True
+    if _compiled_origin_regex and _compiled_origin_regex.match(cleaned):
+        return True
+    return False
+
 
 allowed_headers = [
     "Accept",
@@ -227,22 +257,32 @@ allowed_headers = [
     "X-Client-Platform",
 ]
 
-cookie_same_site = os.getenv("SESSION_SAME_SITE", "lax").lower()
-if cookie_same_site not in {"lax", "strict", "none"}:
+_raw_same_site = os.getenv("SESSION_SAME_SITE", "").strip().lower()
+_frontend_url_env = os.getenv("FRONTEND_URL", "").strip().lower()
+_is_deployed_https = bool(os.getenv("RENDER")) or (
+    _frontend_url_env.startswith("https://")
+    and not _frontend_url_env.startswith(("https://localhost", "https://127.0.0.1"))
+)
+
+if _raw_same_site in {"lax", "strict", "none"}:
+    cookie_same_site = _raw_same_site
+elif _is_deployed_https:
+    cookie_same_site = "none"
+else:
     cookie_same_site = "lax"
 
-cookie_https_only = os.getenv("SESSION_HTTPS_ONLY", "false").lower() in {
-    "1",
-    "true",
-    "yes",
-}
+_raw_https_only = os.getenv("SESSION_HTTPS_ONLY", "").strip().lower()
+if _raw_https_only:
+    cookie_https_only = _raw_https_only in {"1", "true", "yes"}
+else:
+    cookie_https_only = _is_deployed_https
 if cookie_same_site == "none":
     cookie_https_only = True
 
 
 def _cors_headers_for(request: Request) -> dict[str, str]:
     origin = request.headers.get("origin", "").rstrip("/")
-    if not origin or origin not in allowed_origins:
+    if not _is_allowed_origin(origin):
         return {}
 
     requested_headers = request.headers.get("access-control-request-headers")
@@ -266,11 +306,13 @@ def _is_valid_same_origin_write(request: Request) -> bool:
         return True
     origin = (request.headers.get("origin") or "").rstrip("/")
     if origin:
-        return origin in allowed_origins
+        return _is_allowed_origin(origin)
     referer = request.headers.get("referer", "")
-    return any(
-        referer == o or referer.startswith(o + "/") for o in allowed_origins
-    )
+    if referer:
+        parsed_ref = urllib.parse.urlparse(referer)
+        if parsed_ref.scheme and parsed_ref.netloc:
+            return _is_allowed_origin(f"{parsed_ref.scheme}://{parsed_ref.netloc}")
+    return False
 
 
 @app.middleware("http")
@@ -323,11 +365,9 @@ def feed_page(request: Request):
     current_user = get_current_user(request)
     if not current_user:
         return RedirectResponse(url="/", status_code=302)
-    return templates.TemplateResponse(
-        request,
-        "dashboard.html",
-        context={"user": current_user, "section": "feed"},
-    )
+    qs = request.url.query
+    target = f"/dashboard?section=feed{'&' + qs if qs else ''}"
+    return RedirectResponse(url=target, status_code=302)
 
 
 app.add_middleware(
@@ -342,6 +382,7 @@ app.add_middleware(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
+    allow_origin_regex=frontend_origin_regex or None,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=allowed_headers,
@@ -353,7 +394,7 @@ app.add_middleware(
 @app.websocket("/ws/feed")
 async def ws_feed(websocket: WebSocket):
     origin = (websocket.headers.get("origin") or "").rstrip("/")
-    if origin and origin not in allowed_origins:
+    if origin and not _is_allowed_origin(origin):
         await websocket.close(code=4403)
         return
 

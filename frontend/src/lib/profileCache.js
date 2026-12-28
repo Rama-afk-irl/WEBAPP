@@ -62,10 +62,18 @@ export async function loadProfileWithFallback(
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
+    let token = null;
+    try {
+      token = localStorage.getItem("circlefeed_web_auth_token");
+    } catch {}
+    const headers = { Accept: "application/json" };
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
     const res = await fetch(`${apiBaseUrl}/api/users/${cleanUser}`, {
       credentials: "include",
       signal: controller.signal,
-      headers: { Accept: "application/json" },
+      headers,
     });
 
     if (!res.ok) {

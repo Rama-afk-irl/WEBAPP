@@ -1,8 +1,13 @@
 import type { NextConfig } from "next";
 
+const isProd = process.env.NODE_ENV === "production";
+const defaultApiOrigin = isProd
+  ? "https://webapp-o7g2.onrender.com"
+  : "http://localhost:8000";
+
 const rawApiUrl = process.env.NEXT_PUBLIC_API_URL;
 const apiOrigin = (
-  rawApiUrl !== undefined ? rawApiUrl : "http://localhost:8000"
+  rawApiUrl !== undefined ? rawApiUrl : defaultApiOrigin
 ).replace(/\/$/, "");
 
 const backendProxyOrigin = (
@@ -57,8 +62,6 @@ const csp = [
   `connect-src ${connectSrc}`,
   "media-src 'self' blob:",
 ].join("; ");
-
-const isProd = process.env.NODE_ENV === "production";
 
 const securityHeaders = [
   { key: "Content-Security-Policy", value: csp },

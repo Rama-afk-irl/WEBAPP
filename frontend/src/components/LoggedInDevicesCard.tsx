@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import { API_BASE_URL, BACKEND_ORIGIN, clearAuthToken, withAuthHeaders } from "@/lib/api";
 import { useLanguage } from "@/i18n/LanguageContext";
 
 export interface DeviceSession {
@@ -39,7 +40,7 @@ function formatDeviceLabel(session: DeviceSession): string {
 }
 
 export default function LoggedInDevicesCard({
-  apiBaseUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000",
+  apiBaseUrl = API_BASE_URL,
   onCurrentSessionRevoked,
 }: LoggedInDevicesCardProps) {
   const { t } = useLanguage();
@@ -57,7 +58,7 @@ export default function LoggedInDevicesCard({
       const res = await fetch(`${baseUrl}/api/auth/sessions`, {
         method: "GET",
         credentials: "include",
-        headers: { Accept: "application/json" },
+        headers: withAuthHeaders({ Accept: "application/json" }),
       });
       if (!res.ok) {
         const text = await res.text().catch(() => "");
@@ -88,7 +89,7 @@ export default function LoggedInDevicesCard({
         {
           method: "POST",
           credentials: "include",
-          headers: { Accept: "application/json" },
+          headers: withAuthHeaders({ Accept: "application/json" }),
         }
       );
       if (!res.ok) {
@@ -98,10 +99,11 @@ export default function LoggedInDevicesCard({
       const data = await res.json();
 
       if (data?.revoked_current || session.is_current) {
+        clearAuthToken();
         if (onCurrentSessionRevoked) {
           onCurrentSessionRevoked();
         } else {
-          window.location.href = `${baseUrl}/`;
+          window.location.href = `${BACKEND_ORIGIN}/`;
         }
         return;
       }
@@ -129,7 +131,7 @@ export default function LoggedInDevicesCard({
       const res = await fetch(`${baseUrl}/api/auth/sessions/revoke-others`, {
         method: "POST",
         credentials: "include",
-        headers: { Accept: "application/json" },
+        headers: withAuthHeaders({ Accept: "application/json" }),
       });
       if (!res.ok) {
         const text = await res.text().catch(() => "");

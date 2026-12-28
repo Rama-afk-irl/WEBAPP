@@ -203,6 +203,13 @@ async function flushShipQueue() {
   const batch = shipQueue.splice(0, FLUSH_BATCH_SIZE);
 
   try {
+    let authToken: string | null = null;
+    try {
+      authToken =
+        typeof window !== "undefined" && window.localStorage
+          ? window.localStorage.getItem("circlefeed_web_auth_token")
+          : null;
+    } catch {}
     const res = await fetch(`${API_BASE_URL}/api/logs`, {
       method: "POST",
       credentials: "include",
@@ -211,6 +218,7 @@ async function flushShipQueue() {
         "Content-Type": "application/json",
         "X-Client-Platform": "web",
         "X-Session-Id": SESSION_ID,
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
       },
       body: JSON.stringify({ entries: batch }),
     });

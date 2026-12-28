@@ -1,4 +1,10 @@
-import { API_BASE_URL, ApiError, FriendSearchResult, friendsApi } from "@/lib/api";
+import {
+  API_BASE_URL,
+  ApiError,
+  FriendSearchResult,
+  friendsApi,
+  withAuthHeaders,
+} from "@/lib/api";
 
 const CACHE_PREFIX = "circlefeed_web_cache:v1:";
 
@@ -77,6 +83,7 @@ export async function fetchBootstrapWithCache(): Promise<SessionBootstrapRespons
   try {
     const res = await fetch(`${API_BASE_URL}/api/me/session-bootstrap`, {
       credentials: "include",
+      headers: withAuthHeaders({ Accept: "application/json" }),
     });
     if (res.status === 401) {
       throw new ApiError(401, "Unauthorized");
@@ -161,7 +168,7 @@ export async function fetchUserProfileWithCache(
       `${API_BASE_URL}/api/users/${encodeURIComponent(clean)}`,
       {
         credentials: "include",
-        headers: { Accept: "application/json" },
+        headers: withAuthHeaders({ Accept: "application/json" }),
       }
     );
     if (!res.ok) {

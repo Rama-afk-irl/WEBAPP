@@ -1,7 +1,7 @@
 "use client";
 
 import { MouseEvent, useCallback, useEffect, useRef, useState } from "react";
-import { API_BASE_URL } from "@/lib/api";
+import { API_BASE_URL, BACKEND_ORIGIN, clearAuthToken, withAuthHeaders } from "@/lib/api";
 import { useLanguage } from "@/i18n/LanguageContext";
 import LoggedInDevicesCard from "@/components/LoggedInDevicesCard";
 
@@ -231,9 +231,14 @@ export default function SettingsPage() {
         `${API_BASE_URL}/api/activity-logs?limit=${ACTIVITY_PAGE_SIZE}&offset=${offset}`,
         {
           credentials: "include",
+          headers: withAuthHeaders({ Accept: "application/json" }),
           signal: controller.signal,
         }
       );
+      if (res.status === 401) {
+        clearAuthToken();
+        throw new Error("HTTP 401");
+      }
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}`);
       }
@@ -291,7 +296,7 @@ export default function SettingsPage() {
   }, [loadActivity]);
 
   function buildDashboardUrl(): string {
-    return `${API_BASE_URL}/dashboard?theme=${encodeURIComponent(
+    return `${BACKEND_ORIGIN}/dashboard?theme=${encodeURIComponent(
       theme
     )}&lang=${encodeURIComponent(selectedLang)}`;
   }
@@ -481,7 +486,12 @@ export default function SettingsPage() {
         </div>
 
         {!isOffline ? (
-          <LoggedInDevicesCard apiBaseUrl={API_BASE_URL} />
+          <LoggedInDevicesCard
+            apiBaseUrl={API_BASE_URL}
+            onCurrentSessionRevoked={() => {
+              window.location.href = "/";
+            }}
+          />
         ) : (
           <div className="card">
             <h2 style={{ marginTop: 0, fontSize: 17 }}>

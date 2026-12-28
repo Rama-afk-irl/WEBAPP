@@ -53,10 +53,16 @@ def hash_password(password: str) -> bytes:
     return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt(rounds=12))
 
 
-def verify_password(password: str, password_hash: bytes | memoryview | None) -> bool:
+def verify_password(password: str, password_hash: bytes | memoryview | str | None) -> bool:
     if not password_hash:
         return False
-    raw_hash = bytes(password_hash)
+    if isinstance(password_hash, str):
+        if password_hash.startswith("\\x"):
+            raw_hash = bytes.fromhex(password_hash[2:])
+        else:
+            raw_hash = password_hash.encode("utf-8")
+    else:
+        raw_hash = bytes(password_hash)
     return bcrypt.checkpw(password.encode("utf-8"), raw_hash)
 
 
