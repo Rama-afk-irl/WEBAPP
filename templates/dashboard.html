@@ -500,12 +500,6 @@
       <a href="/" data-frontend-path="/" class="pill-btn pill-btn-primary">
         Social Feed
       </a>
-      <a href="/dashboard?section=settings" data-frontend-path="/settings" class="pill-btn">
-        ⚙️ Settings
-      </a>
-      <button type="button" id="themeToggleBtn" onclick="toggleTheme()" class="pill-btn" aria-label="Toggle color theme">
-        🌙 Dark
-      </button>
       <form method="post" action="/logout" style="margin: 0;">
         <button type="submit" class="pill-btn pill-btn-danger">Log out</button>
       </form>
@@ -523,36 +517,6 @@
       <div id="serverErrorBanner" class="alert alert-err">{{ err_msg }}</div>
     {% endif %}
 
-    <div id="settingsCard" class="surface-card" style="display: none;">
-      <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
-        <div>
-          <h2 class="card-title" style="margin-bottom: 4px;">Account &amp; App Settings</h2>
-          <div class="meta">Signed in as @{{ user.username }} ({{ user.auth_provider }})</div>
-        </div>
-        <a href="/dashboard" class="pill-btn">Back to Dashboard</a>
-      </div>
-
-      <div class="form-grid" style="margin-top: 14px;">
-        <div class="form-group">
-          <label for="settingsLangSelect">Interface Language</label>
-          <select id="settingsLangSelect">
-            <option value="en">English (en)</option>
-            <option value="ta">Tamil (ta)</option>
-            <option value="ml">Malayalam (ml)</option>
-            <option value="hi">Hindi (hi)</option>
-            <option value="es">Spanish (es)</option>
-            <option value="fr">French (fr)</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label>Appearance</label>
-          <div style="display: flex; gap: 8px; align-items: center;">
-            <button type="button" class="pill-btn" onclick="toggleTheme()">Toggle Light / Dark</button>
-          </div>
-        </div>
-      </div>
-    </div>
-
     <div class="dash-grid">
       <div>
         <div class="surface-card">
@@ -567,14 +531,6 @@
                 <div id="bannerDisplayName" style="font-size: 18px; font-weight: 700;">{{ user.full_name or user.username }}</div>
                 <div id="bannerHandle" class="meta">@{{ user.username }}</div>
               </div>
-            </div>
-            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-              <a href="/dashboard?section=settings" data-frontend-path="/settings" class="pill-btn">
-                ⚙️ Settings
-              </a>
-              <a href="/" data-frontend-path="/" class="pill-btn">
-                ← Back to Feed
-              </a>
             </div>
           </div>
 
@@ -971,16 +927,11 @@
     }
 
     function syncThemeAndLangLinks() {
-      const btn = document.getElementById("themeToggleBtn");
       const current = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
       const currentLang = getCurrentLang();
       const sameOrigin =
         !FRONTEND_BASE_URL ||
         FRONTEND_BASE_URL === window.location.origin;
-
-      if (btn) {
-        btn.textContent = current === "dark" ? "☀️ Light" : "🌙 Dark";
-      }
 
       document.querySelectorAll("a[data-frontend-path]").forEach((a) => {
         const path = a.getAttribute("data-frontend-path") || "/";
@@ -1003,16 +954,6 @@
       syncThemeAndLangLinks();
     }
 
-    function toggleTheme() {
-      const current = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
-      const next = current === "dark" ? "light" : "dark";
-      document.documentElement.setAttribute("data-theme", next);
-      try {
-        localStorage.setItem("theme", next);
-      } catch (_) {}
-      syncThemeAndLangLinks();
-    }
-
     window.addEventListener("storage", function (e) {
       if (!e.key || e.key === "theme") {
         syncThemeFromStorage();
@@ -1027,29 +968,6 @@
 
     syncThemeFromStorage();
     applyOfflineUiState();
-
-    (function initSettingsSection() {
-      const params = new URLSearchParams(window.location.search);
-      const section = (params.get("section") || "{{ section or '' }}").trim().toLowerCase();
-      const card = document.getElementById("settingsCard");
-      const sel = document.getElementById("settingsLangSelect");
-      if (card && section === "settings") {
-        card.style.display = "block";
-      }
-      if (sel) {
-        sel.value = getCurrentLang();
-        sel.addEventListener("change", function () {
-          const nextLang = (sel.value || "en").trim().toLowerCase();
-          try {
-            localStorage.setItem("circlefeed_language", nextLang);
-            document.cookie = `circlefeed_lang=${encodeURIComponent(nextLang)}; path=/; max-age=31536000; SameSite=Lax`;
-          } catch (_) {}
-          document.documentElement.setAttribute("lang", nextLang);
-          syncThemeAndLangLinks();
-          window.location.reload();
-        });
-      }
-    })();
 
     (function applySavedWebsiteLanguage() {
       const CACHE_KEY = "circlefeed_translation_cache_v1";
