@@ -54,7 +54,8 @@ type FeedNavTab =
   | "friends_only"
   | "network"
   | "celebrations"
-  | "profile";
+  | "profile"
+  | "settings";
 
 interface CurrentUserInfo {
   id: number;
@@ -291,8 +292,13 @@ function isBrowserOffline(): boolean {
 }
 
 export default function SocialFeedPage() {
-  const { t, language } = useLanguage();
+  const { t, language, setLanguage } = useLanguage();
   const [activeTab, setActiveTab] = useState<FeedNavTab>("for_you");
+
+  const [themeMode, setThemeMode] = useState<"light" | "dark">("light");
+  const [expandCommentsByDefault, setExpandCommentsByDefault] = useState(true);
+  const [showUtcTimestamps, setShowUtcTimestamps] = useState(true);
+  const [settingsNotice, setSettingsNotice] = useState("");
 
   const [currentUser, setCurrentUser] = useState<CurrentUserInfo | null>(null);
   const currentUserRef = useRef<CurrentUserInfo | null>(null);
@@ -337,6 +343,24 @@ export default function SocialFeedPage() {
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileStatusMsg, setProfileStatusMsg] = useState("");
   const [profileErrorMsg, setProfileErrorMsg] = useState("");
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const attr = document.documentElement.getAttribute("data-theme");
+    if (attr === "dark" || attr === "light") {
+      setThemeMode(attr);
+    } else {
+      try {
+        const saved = window.localStorage.getItem("circlefeed_theme");
+        if (saved === "dark" || saved === "light") {
+          setThemeMode(saved);
+          document.documentElement.setAttribute("data-theme", saved);
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }, []);
 
   useEffect(() => {
     if (!currentUser) return;
@@ -448,6 +472,54 @@ export default function SocialFeedPage() {
       // Ignore network/endpoint errors
     }
   }, []);
+
+  function handleLanguageChange(nextLang: string) {
+    const normalized = (nextLang || "en").trim().toLowerCase();
+    if (typeof setLanguage === "function") {
+      setLanguage(normalized as never);
+    }
+    try {
+      document.documentElement.setAttribute("lang", normalized);
+      window.localStorage.setItem("circlefeed_language", normalized);
+      document.cookie = `circlefeed_lang=${encodeURIComponent(
+        normalized
+      )}; path=/; max-age=31536000; SameSite=Lax`;
+    } catch {
+      // Ignore storage errors
+    }
+    setSettingsNotice(t("Language preference saved."));
+  }
+
+  function handleThemeChange(nextTheme: "light" | "dark") {
+    setThemeMode(nextTheme);
+    try {
+      document.documentElement.setAttribute("data-theme", nextTheme);
+      window.localStorage.setItem("circlefeed_theme", nextTheme);
+    } catch {
+      // Ignore storage errors
+    }
+    setSettingsNotice(t("Theme preference saved."));
+  }
+
+  function handleClearOfflineCache() {
+    try {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < window.localStorage.length; i += 1) {
+        const key = window.localStorage.key(i);
+        if (key && key.startsWith("circlefeed_web_cache:")) {
+          keysToRemove.push(key);
+        }
+      }
+      keysToRemove.forEach((k) => window.localStorage.removeItem(k));
+      window.localStorage.removeItem(DIRECT_USER_CACHE_KEY);
+      window.localStorage.removeItem(DIRECT_FRIENDS_CACHE_KEY);
+      setCachedFriends([]);
+      cachedFriendsRef.current = [];
+      setSettingsNotice(t("Cached offline data cleared."));
+    } catch {
+      setSettingsNotice(t("Could not clear cached data."));
+    }
+  }
 
   useEffect(() => {
     consumeAuthTokenFromHash();
@@ -2308,6 +2380,7 @@ export default function SocialFeedPage() {
     ? currentUser.full_name || currentUser.username
     : "YOU";
   const currentUserInitials = currentUserLabel.slice(0, 2).toUpperCase();
+
   async function handleAuthSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (authSubmitting) return;
@@ -3000,8 +3073,8 @@ export default function SocialFeedPage() {
                 {authSubmitting
                   ? t("Signing in...")
                   : authMode === "register"
-                    ? t("Create Account")
-                    : t("Sign In")}
+                  ? t("Create Account")
+                  : t("Sign In")}
               </button>
             </form>
 
@@ -3174,6 +3247,27 @@ export default function SocialFeedPage() {
                 >
                   <span>👤</span>
                   <span>{t("Profile")}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSettingsNotice("");
+                    setActiveTab("settings");
+                  }}
+                  className={`nav-item${
+                    activeTab === "settings" ? " active" : ""
+                  }`}
+                  style={{
+                    width: "100%",
+                    border: "none",
+                    background:
+                      activeTab === "settings" ? undefined : "transparent",
+                    cursor: "pointer",
+                    textAlign: "left",
+                  }}
+                >
+                  <span>⚙️</span>
+                  <span>{t("Settings")}</span>
                 </button>
               </div>
             </aside>
@@ -3470,6 +3564,183 @@ export default function SocialFeedPage() {
                       </button>
                     </div>
                   </form>
+                </div>
+              ) : activeTab === "settings" ? (
+                <div className="card">
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 10,
+                      marginBottom: 14,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <div>
+                      <h2 style={{ margin: 0, fontSize: 18 }}>
+                        {t("Settings")}
+                      </h2>
+                      <div className="meta" style={{ fontSize: 12.5 }}>
+                        {currentUser
+                          ? `@${currentUser.username}`
+                          : t("Feed preferences")}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("for_you")}
+                      className="btn-mini subtle"
+                    >
+                      {t("Back to Feed")}
+                    </button>
+                  </div>
+
+                  {settingsNotice && (
+                    <div
+                      style={{
+                        padding: "10px 14px",
+                        borderRadius: 12,
+                        marginBottom: 14,
+                        background: "rgba(16, 185, 129, 0.12)",
+                        color: "#059669",
+                        fontSize: 13.5,
+                        fontWeight: 600,
+                      }}
+                    >
+                      {settingsNotice}
+                    </div>
+                  )}
+
+                  <div style={{ display: "grid", gap: 16 }}>
+                    <div className="friend-row" style={{ padding: "10px 0" }}>
+                      <div>
+                        <div className="friend-name">
+                          {t("Interface Language")}
+                        </div>
+                        <div className="meta" style={{ fontSize: 12.5 }}>
+                          {t("Choose the display language for CircleFeed.")}
+                        </div>
+                      </div>
+                      <select
+                        aria-label={t("Interface Language")}
+                        value={language || "en"}
+                        onChange={(e) => handleLanguageChange(e.target.value)}
+                        className="icon-pill"
+                        style={{ height: 36, padding: "0 12px", fontSize: 13 }}
+                      >
+                        <option value="en">English</option>
+                        <option value="ta">Tamil (தமிழ்)</option>
+                        <option value="ml">Malayalam (മലയാളം)</option>
+                        <option value="hi">Hindi (हिन्दी)</option>
+                        <option value="es">Spanish</option>
+                        <option value="fr">French</option>
+                      </select>
+                    </div>
+
+                    <div className="friend-row" style={{ padding: "10px 0" }}>
+                      <div>
+                        <div className="friend-name">{t("Appearance")}</div>
+                        <div className="meta" style={{ fontSize: 12.5 }}>
+                          {t("Switch between light and dark themes.")}
+                        </div>
+                      </div>
+                      <div style={{ display: "flex", gap: 6 }}>
+                        <button
+                          type="button"
+                          onClick={() => handleThemeChange("light")}
+                          className={`btn-mini${
+                            themeMode === "light" ? "" : " subtle"
+                          }`}
+                        >
+                          {t("Light")}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleThemeChange("dark")}
+                          className={`btn-mini${
+                            themeMode === "dark" ? "" : " subtle"
+                          }`}
+                        >
+                          {t("Dark")}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="friend-row" style={{ padding: "10px 0" }}>
+                      <div>
+                        <div className="friend-name">
+                          {t("Expand Replies by Default")}
+                        </div>
+                        <div className="meta" style={{ fontSize: 12.5 }}>
+                          {t("Show existing comments on posts automatically.")}
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={expandCommentsByDefault}
+                        onChange={(e) => {
+                          setExpandCommentsByDefault(e.target.checked);
+                          setSettingsNotice(t("Reply display updated."));
+                        }}
+                      />
+                    </div>
+
+                    <div className="friend-row" style={{ padding: "10px 0" }}>
+                      <div>
+                        <div className="friend-name">
+                          {t("Show UTC Timestamps")}
+                        </div>
+                        <div className="meta" style={{ fontSize: 12.5 }}>
+                          {t("Display UTC time beside local post timestamps.")}
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={showUtcTimestamps}
+                        onChange={(e) => {
+                          setShowUtcTimestamps(e.target.checked);
+                          setSettingsNotice(t("Timestamp format updated."));
+                        }}
+                      />
+                    </div>
+
+                    <div
+                      className="friend-row"
+                      style={{
+                        padding: "12px 0",
+                        borderTop:
+                          "1px solid var(--border-color, rgba(128,128,128,0.18))",
+                      }}
+                    >
+                      <div>
+                        <div className="friend-name">
+                          {t("Offline Cache & Session")}
+                        </div>
+                        <div className="meta" style={{ fontSize: 12.5 }}>
+                          {t(
+                            "Clear cached profile/friends data or sign out of this browser."
+                          )}
+                        </div>
+                      </div>
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          onClick={handleClearOfflineCache}
+                          className="btn-mini subtle"
+                        >
+                          {t("Clear Cache")}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleLogout}
+                          className="btn-mini subtle"
+                        >
+                          {t("Log out")}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               ) : activeTab === "network" ? (
                 <div className="card">
@@ -3829,7 +4100,8 @@ export default function SocialFeedPage() {
                           post.author.full_name || post.author.username;
                         const initials = displayName.slice(0, 2).toUpperCase();
                         const showComments =
-                          openComments[post.id] ?? post.comments.length > 0;
+                          openComments[post.id] ??
+                          (expandCommentsByDefault && post.comments.length > 0);
                         const isPrivate = post.visibility === "private";
                         const isOwnPost =
                           currentUser !== null &&
@@ -3899,8 +4171,10 @@ export default function SocialFeedPage() {
                                   >
                                     <span>
                                       @{post.author.username} ·{" "}
-                                      {formatTime(post.created_at)} (
-                                      {formatUtcTime(post.created_at)})
+                                      {formatTime(post.created_at)}
+                                      {showUtcTimestamps
+                                        ? ` (${formatUtcTime(post.created_at)})`
+                                        : ""}
                                     </span>
                                     {isPrivate ? (
                                       <span
