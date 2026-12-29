@@ -4,6 +4,8 @@ import { MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import { API_BASE_URL, BACKEND_ORIGIN, clearAuthToken, withAuthHeaders } from "@/lib/api";
 import { useLanguage } from "@/i18n/LanguageContext";
 import LoggedInDevicesCard from "@/components/LoggedInDevicesCard";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { readSavedTheme, THEME_STORAGE_KEY, ThemeMode } from "@/lib/theme";
 
 interface ActivityLogItem {
   id: number | string;
@@ -45,7 +47,7 @@ export default function SettingsPage() {
     setLanguageRef.current = langCtx.setLanguage;
   }, [langCtx.setLanguage]);
 
-  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [theme, setTheme] = useState<ThemeMode>("light");
   const [isOffline, setIsOffline] = useState(false);
   const [selectedLang, setSelectedLang] = useState("en");
   const [customLangMode, setCustomLangMode] = useState(false);
@@ -107,14 +109,7 @@ export default function SettingsPage() {
       if (attrTheme === "dark" || attrTheme === "light") {
         setTheme(attrTheme);
       } else {
-        try {
-          const savedTheme = window.localStorage.getItem("theme");
-          if (savedTheme === "dark" || savedTheme === "light") {
-            setTheme(savedTheme);
-          }
-        } catch {
-          // Ignore storage errors
-        }
+        setTheme(readSavedTheme());
       }
 
       const params = new URLSearchParams(window.location.search);
@@ -125,7 +120,7 @@ export default function SettingsPage() {
       if (urlTheme === "light" || urlTheme === "dark") {
         setTheme(urlTheme);
         try {
-          window.localStorage.setItem("theme", urlTheme);
+          window.localStorage.setItem(THEME_STORAGE_KEY, urlTheme);
         } catch {}
         document.documentElement.setAttribute("data-theme", urlTheme);
         params.delete("theme");
@@ -175,6 +170,15 @@ export default function SettingsPage() {
       setCustomLangInput(finalLang);
     }
 
+    function syncThemeFromDomOrStorage() {
+      const attr = document.documentElement.getAttribute("data-theme");
+      if (attr === "dark" || attr === "light") {
+        setTheme(attr);
+        return;
+      }
+      setTheme(readSavedTheme());
+    }
+
     function onOffline() {
       setIsOffline(true);
     }
@@ -183,16 +187,29 @@ export default function SettingsPage() {
     }
     function onStorage(e: StorageEvent) {
       if (
-        (!e.key || e.key === "theme") &&
+        (!e.key || e.key === THEME_STORAGE_KEY) &&
         (e.newValue === "dark" || e.newValue === "light")
       ) {
         setTheme(e.newValue);
       }
     }
+
+    const observer =
+      typeof MutationObserver !== "undefined"
+        ? new MutationObserver(syncThemeFromDomOrStorage)
+        : null;
+    if (observer && typeof document !== "undefined") {
+      observer.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ["data-theme"],
+      });
+    }
+
     window.addEventListener("offline", onOffline);
     window.addEventListener("online", onOnline);
     window.addEventListener("storage", onStorage);
     return () => {
+      observer?.disconnect();
       window.removeEventListener("offline", onOffline);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("storage", onStorage);
@@ -334,6 +351,7 @@ export default function SettingsPage() {
         </a>
 
         <div className="topbar-actions">
+          <ThemeToggle />
           <a
             href={buildDashboardUrl()}
             onClick={handleBackToDashboard}
@@ -386,9 +404,30 @@ export default function SettingsPage() {
             <h1 style={{ margin: 0, fontSize: 22 }}>{t("Settings")}</h1>
             <p className="meta" style={{ margin: "4px 0 0" }}>
               {t(
-                "Manage your language preferences, active devices, and account activity."
+                "Manage your appearance, language preferences, active devices, and account activity."
               )}
             </p>
+          </div>
+        </div>
+
+        <div className="card">
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+            }}
+          >
+            <div>
+              <h2 style={{ margin: 0, fontSize: 17 }}>{t("Appearance")}</h2>
+              <div className="meta" style={{ marginTop: 2 }}>
+                {t("Switch between light and dark mode across your session")}
+              </div>
+            </div>
+
+            <ThemeToggle />
           </div>
         </div>
 
