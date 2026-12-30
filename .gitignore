@@ -6,4 +6,7 @@ __pycache__/
 *.egg-info/
 .venv/
 venv/
-.pytest_cache/
+.pytest_cache/users.db
+*.db-journal
+*.sqlite*
+logs/
