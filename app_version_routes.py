@@ -3,19 +3,38 @@ from fastapi import APIRouter
 
 router = APIRouter(prefix="/api/app", tags=["app"])
 
+DEFAULT_LATEST_VERSION_CODE = 1
+DEFAULT_MIN_SUPPORTED_VERSION_CODE = 1
+DEFAULT_DOWNLOAD_URL = "https://expo.dev/accounts/rama007/projects/mobile/builds"
+DEFAULT_RELEASE_NOTES = "A required update is available for CircleFeed."
+
+
+def _parse_int_env(name: str, default: int) -> int:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return int(raw.strip())
+    except ValueError:
+        return default
+
 
 @router.get("/version")
 def get_app_version():
-    latest_code = int(os.getenv("CIRCLEFEED_LATEST_VERSION_CODE", "1"))
-    min_supported_code = int(os.getenv("CIRCLEFEED_MIN_VERSION_CODE", "1"))
-    force_ota = os.getenv("CIRCLEFEED_FORCE_OTA", "false").lower() == "true"
-    download_url = os.getenv(
-        "CIRCLEFEED_APK_DOWNLOAD_URL",
-        "https://expo.dev/accounts/rama007/projects/mobile/builds",
+    latest_code = _parse_int_env(
+        "CIRCLEFEED_LATEST_VERSION_CODE", DEFAULT_LATEST_VERSION_CODE
     )
-    release_notes = os.getenv(
-        "CIRCLEFEED_RELEASE_NOTES",
-        "A required update is available for CircleFeed.",
+    min_supported_code = _parse_int_env(
+        "CIRCLEFEED_MIN_VERSION_CODE", DEFAULT_MIN_SUPPORTED_VERSION_CODE
+    )
+    force_ota = os.getenv("CIRCLEFEED_FORCE_OTA", "false").strip().lower() == "true"
+    download_url = (
+        os.getenv("CIRCLEFEED_APK_DOWNLOAD_URL", DEFAULT_DOWNLOAD_URL).strip()
+        or DEFAULT_DOWNLOAD_URL
+    )
+    release_notes = (
+        os.getenv("CIRCLEFEED_RELEASE_NOTES", DEFAULT_RELEASE_NOTES).strip()
+        or DEFAULT_RELEASE_NOTES
     )
 
     return {
