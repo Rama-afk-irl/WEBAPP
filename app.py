@@ -29,6 +29,7 @@ from storage_service import upload_avatar_to_supabase
 from upload_routes import upload_router
 from activity_routes import build_activity_router
 from translate_routes import build_translate_router
+from app_version_routes import router as app_version_router
 
 APP_SECRET_KEY = os.getenv("APP_SECRET_KEY", "dev-secret-key-change-in-production")
 SESSION_SECRET = os.getenv("SESSION_SECRET_KEY", APP_SECRET_KEY)
@@ -445,6 +446,7 @@ app.include_router(
         upload_avatar_fn=upload_avatar_to_supabase,
     )
 )
+app.include_router(app_version_router)
 
 app.include_router(
     build_posts_router(
